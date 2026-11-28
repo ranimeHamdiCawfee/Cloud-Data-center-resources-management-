@@ -1,0 +1,5 @@
+dc_id,city,lat,lon,zone,pue,solar_cap_kw,power_cap_kw
+TUN,Tunis,36.8065,10.1815,N,1.35,6.0,6.23
+SOU,Sousse,35.8256,10.6084,N,1.4,7.0,6.23
+SFX,Sfax,34.7406,10.7603,S,1.45,8.0,6.23
+GAB,Gabès,33.8815,10.0982,S,1.5,8.0,6.23

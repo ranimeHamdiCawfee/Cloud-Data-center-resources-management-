@@ -1,0 +1,11 @@
+service_id,name,ram_gb,replicas,critical,max_latency_ms,allowed_zones,base_demand,profile,bw_gbps_per_vcpu,cpu,min_active,penalty,licence_cost
+S01,Web-Frontend,8,3,1,25,N|S,55,diurnal,0.004,2.0,2,5.0,2.4
+S02,API-Gateway,8,3,1,20,N|S,40,diurnal,0.004,2.0,2,5.0,2.4
+S03,Auth,4,2,1,20,N|S,12,diurnal,0.002,2.0,2,5.0,1.2
+S04,Banking-API,16,3,1,20,N,10,diurnal,0.002,2.0,2,5.0,4.8
+S05,Database,32,3,1,30,N|S,28,diurnal,0.004,2.0,2,5.0,9.6
+S06,Video-Streaming,16,3,0,40,N|S,85,evening,0.02,2.0,1,2.0,4.8
+S07,ML-Inference,24,2,0,60,N|S,40,diurnal,0.003,2.0,1,2.0,7.2
+S08,Backup,8,2,0,120,N|S,12,night,0.008,2.0,1,2.0,2.4
+S09,Analytics-Batch,16,2,0,200,N|S,35,night,0.003,2.0,1,2.0,4.8
+S10,Email,8,2,0,100,N|S,8,diurnal,0.002,2.0,1,2.0,2.4

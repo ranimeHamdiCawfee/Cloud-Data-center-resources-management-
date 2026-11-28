@@ -1,0 +1,25 @@
+region_id,governorate,lat,lon,weight
+R01,Tunis,36.81,10.18,3.0
+R02,Ariana,36.86,10.19,1.5
+R03,Ben Arous,36.75,10.23,1.5
+R04,Manouba,36.81,10.1,0.8
+R05,Nabeul,36.45,10.74,1.2
+R06,Zaghouan,36.4,10.14,0.4
+R07,Bizerte,37.27,9.87,1.0
+R08,Béja,36.73,9.18,0.6
+R09,Jendouba,36.5,8.78,0.6
+R10,Le Kef,36.17,8.71,0.5
+R11,Siliana,36.08,9.37,0.4
+R12,Kairouan,35.68,10.1,1.0
+R13,Kasserine,35.17,8.84,0.8
+R14,Sidi Bouzid,35.04,9.49,0.8
+R15,Sousse,35.83,10.64,2.0
+R16,Monastir,35.78,10.83,1.2
+R17,Mahdia,35.5,11.06,0.7
+R18,Sfax,34.74,10.76,2.5
+R19,Gafsa,34.43,8.78,0.7
+R20,Tozeur,33.92,8.13,0.3
+R21,Kébili,33.7,8.97,0.3
+R22,Gabès,33.88,10.1,0.8
+R23,Médenine,33.35,10.5,0.8
+R24,Tataouine,32.93,10.45,0.3
