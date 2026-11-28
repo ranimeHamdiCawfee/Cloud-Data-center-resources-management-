@@ -1,0 +1,14 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.venv/
+venv/
+.idea/
+.vscode/
+.DS_Store
+# NEVER commit the Gurobi license
+gurobi.lic
+*.lic
+# generated results (each person regenerates them)
+outputs/*
+!outputs/.gitkeep
