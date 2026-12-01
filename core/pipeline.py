@@ -61,7 +61,7 @@ def run_chain(data, params, placement=None, verbose=False):
         m1 = placement
     timing["M1"] = time.time() - t0
 
-    # ---- feedback loop M3 -> M2 (owner: Person 3) ------------------------------------------------
+    # ---- feedback loop M3 -> M2 ------------------------------------------------
     # M2 sees only the total demand of each service, M3 sees regions, links and DC capacities. When M3
     # cannot serve some demand that more servers ON could fix (cause capacity / power / no_replica_on),
     # we ask M2 for exactly that extra capacity, only for those (service, period) pairs, and re-solve.
