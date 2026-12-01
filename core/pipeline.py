@@ -61,28 +61,66 @@ def run_chain(data, params, placement=None, verbose=False):
         m1 = placement
     timing["M1"] = time.time() - t0
 
-    margin, attempts, prev_unserved = 1.0, 0, float("inf")
+    # ---- feedback loop M3 -> M2 (owner: Person 3) ------------------------------------------------
+    # M2 sees only the total demand of each service, M3 sees regions, links and DC capacities. When M3
+    # cannot serve some demand that more servers ON could fix (cause capacity / power / no_replica_on),
+    # we ask M2 for exactly that extra capacity, only for those (service, period) pairs, and re-solve.
+    # Bandwidth or "too expensive" shortfalls cannot be fixed by M2, so they do not trigger a retry.
+    # The best run (least unserved demand, then lowest cost) is kept, never just the last one.
+    FIXABLE = ("capacity", "power", "no_replica_on")
+    ask = dict(demand_at)               # demand given to M2 per (service, period)
+    total_dem = max(sum(demand_at.values()), 1e-9)
+    best, history, attempt = None, [], 0
+    timing["M2"] = timing["M3"] = 0.0
     while True:
         t0 = time.time()
-        m2 = solve_m2(servers, services, dcs, m1["placement"], demand_at, energy, n_per, dt, params,
-                      forbidden, demand_mult=margin)
-        timing["M2"] = time.time() - t0
+        m2 = solve_m2(servers, services, dcs, m1["placement"], ask, energy, n_per, dt, params, forbidden)
+        timing["M2"] += time.time() - t0
         t0 = time.time()
         res = [solve_m3(servers, services, dcs, regions, links, m1["placement"], m2["u"], lam[t], energy,
                         t, dt, params, forbidden) for t in range(n_per)]
-        timing["M3"] = time.time() - t0
+        timing["M3"] += time.time() - t0
         unserved = sum(x[3] for r in res for x in r["unserved"])
-        if unserved < 1e-4 or attempts >= params.max_retries or unserved >= prev_unserved - 1e-6:
-            if unserved >= prev_unserved - 1e-6 and attempts:
-                margin /= 1.1           # last retry did not help: keep the previous margin
-            break
-        prev_unserved = unserved
-        margin *= 1.1                   # feedback: ask M2 for more capacity and re-solve
-        attempts += 1
-        if verbose:
-            print(f"  feedback loop: M3 unserved={unserved:.2f}, M2 margin -> {margin:.2f}")
+        cost = m2["objective"] + sum(r["objective"] for r in res)
+        fix = {}
+        for r in res:
+            for (t, a, _, v, cause) in r.get("unserved_detail", ()):
+                if cause in FIXABLE:
+                    fix[(a, t)] = fix.get((a, t), 0.0) + v
+        margin = sum(ask.values()) / total_dem
+        step = dict(attempt=attempt, margin=round(margin, 4), unserved=round(unserved, 4),
+                    fixable=round(sum(fix.values()), 4), cost=round(cost, 2), kept=False, stop="")
+        history.append(step)
+        if best is None or (unserved, cost) < (best["unserved"] - 1e-6, best["cost"]):
+            best = dict(m2=m2, res=res, margin=margin, unserved=unserved, cost=cost, i=len(history) - 1)
 
-    out = dict(m1=m1, m2=m2, m3=res, margin=margin, timing=timing)
+        # pairs M2 cannot improve: M2 is already short there, or every usable replica server is ON
+        m2_short = {(a, t) for (a, t) in fix
+                    if m2["unserved"].get((a, t), 0.0) > 1e-4
+                    or all(m2["u"].get((s, t), 0) == 1 for s in m1["placement"][a] if s not in forbidden)}
+        if unserved < 1e-4:
+            step["stop"] = "all demand served"
+        elif not fix:
+            step["stop"] = "remaining unserved demand is not caused by missing capacity (bandwidth / cost)"
+        elif len(m2_short) == len(fix):
+            step["stop"] = "capacity exhausted: M2 cannot switch on more servers for these services"
+        elif attempt >= params.max_retries:
+            step["stop"] = "max_retries reached"
+        elif best["i"] != len(history) - 1 and attempt > 0:
+            step["stop"] = "last retry did not reduce unserved demand"
+        if step["stop"]:
+            break
+        for k, v in fix.items():        # targeted: add the missing amount (at least +10 %)
+            if k not in m2_short:
+                ask[k] = ask[k] + max(v, 0.1 * demand_at[k])
+        attempt += 1
+        if verbose:
+            print(f"  feedback loop: M3 unserved={unserved:.2f} (fixable {sum(fix.values()):.2f}), "
+                  f"M2 demand margin -> {sum(ask.values()) / total_dem:.3f}")
+    history[best["i"]]["kept"] = True
+    m2, res, margin = best["m2"], best["res"], best["margin"]
+
+    out = dict(m1=m1, m2=m2, m3=res, margin=margin, timing=timing, feedback=history)
     out["tables"] = _tables(out, servers, services, dcs)
     out["kpis"] = compute_kpis(out, data, servers, services, dcs, params, dt, n_per)
     return out
