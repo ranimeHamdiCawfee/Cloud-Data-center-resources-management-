@@ -1,4 +1,4 @@
-"""Scenarios page. Owner: Person 5."""
+"""Scenarios page: run predefined and custom what-if scenarios and compare them. Owner: Person 5."""
 from pathlib import Path
 
 import streamlit as st
@@ -12,29 +12,103 @@ if st.session_state.data is None:
     st.warning("Load a dataset first (Data page).")
     st.stop()
 
+data = st.session_state.data
+n_periods = int(data["meta"].periods.iloc[0])
+dc_ids = list(data["datacenters"].dc_id)
+
 # data/scenarios.json sits at the project root, one level above pages/
 SCENARIO_FILE = Path(__file__).resolve().parent.parent / "data" / "scenarios.json"
-scenarios = load_scenarios(SCENARIO_FILE)
-names = [s["name"] for s in scenarios]
+base_scenarios = load_scenarios(SCENARIO_FILE)
 
-chosen = st.multiselect("Scenarios to run (the Base case is always included)", names, default=names)
+# --- memory of this page -------------------------------------------------------------
+if "custom_scenarios" not in st.session_state:
+    st.session_state.custom_scenarios = []
+# Streamlit deletes the state of a widget (key="chosen") when you leave the page.
+# So we keep a copy in "chosen_saved", which is a normal variable and survives.
+if "chosen" not in st.session_state:
+    st.session_state.chosen = st.session_state.get(
+        "chosen_saved", [s["name"] for s in base_scenarios])
+
+# --- 1. create your own scenario -----------------------------------------------------
+with st.expander("Create your own scenario"):
+    with st.form("custom_scenario"):
+        name = st.text_input("Name", value="My scenario")
+        col1, col2 = st.columns(2)
+        demand_mult = col1.slider("Demand multiplier", 0.5, 2.0, 1.0, 0.05)
+        window = col1.slider("Periods affected by the demand change", 0, n_periods - 1, (0, n_periods - 1))
+        grid_mult = col2.slider("Grid electricity price multiplier", 0.5, 2.0, 1.0, 0.05)
+        renewable = col2.slider("Minimum renewable share", 0.0, 1.0, 0.0, 0.05)
+        down = st.multiselect("Data centers that are down", dc_ids)
+        failures = st.slider("Share of servers that fail", 0.0, 0.3, 0.0, 0.05)
+        replan = st.checkbox("Re-plan the placement (otherwise keep the base placement)", value=True)
+        submitted = st.form_submit_button("Add scenario")
+
+    if submitted:
+        sc = {"name": name.strip() or "My scenario"}
+        if demand_mult != 1.0:
+            sc["demand_mult"] = demand_mult
+            if tuple(window) != (0, n_periods - 1):
+                sc["demand_window"] = list(window)
+        if grid_mult != 1.0:
+            sc["grid_price_mult"] = grid_mult
+        if renewable > 0:
+            sc["renewable_share"] = renewable
+        if down:
+            sc["disable_dcs"] = down
+        if failures > 0:
+            sc["failure_rate"] = failures
+            sc["seed"] = 1
+        sc["replan"] = replan
+        taken = {s["name"] for s in base_scenarios + st.session_state.custom_scenarios}
+        if sc["name"] in taken:
+            st.error("A scenario with this name already exists. Choose another name.")
+        elif len(sc) == 2:                      # only the name and "replan": nothing was changed
+            st.warning("Change at least one parameter.")
+        else:
+            st.session_state.custom_scenarios.append(sc)
+            st.session_state.chosen = st.session_state.chosen + [sc["name"]]
+            st.success(f"Scenario '{sc['name']}' added to the list below.")
+
+    if st.session_state.custom_scenarios:
+        st.write("Your scenarios:", ", ".join(s["name"] for s in st.session_state.custom_scenarios))
+        if st.button("Remove my scenarios"):
+            st.session_state.custom_scenarios = []
+            st.session_state.chosen = [n for n in st.session_state.chosen
+                                       if n in {s["name"] for s in base_scenarios}]
+            st.rerun()
+
+# --- 2. choose and run ---------------------------------------------------------------
+all_scenarios = base_scenarios + st.session_state.custom_scenarios
+names = [s["name"] for s in all_scenarios]
+chosen = st.multiselect("Scenarios to run (the Base case is always included)", names, key="chosen")
+st.session_state.chosen_saved = chosen   # remember the choice for when you come back
+
+with st.expander("What each scenario changes"):
+    st.json([s for s in all_scenarios if s["name"] in chosen])
 
 if st.button("Run scenarios"):
-    selected = [s for s in scenarios if s["name"] in chosen]
+    selected = [s for s in all_scenarios if s["name"] in chosen]
     with st.spinner("Solving the base case and each scenario..."):
-        kpis, results = run_scenarios(st.session_state.data, selected, st.session_state.params, verbose=False)
+        kpis, results = run_scenarios(data, selected, st.session_state.params, verbose=False)
     st.session_state.scenario_kpis = kpis
     st.session_state.scenario_results = results
 
+# --- 3. compare ----------------------------------------------------------------------
 kpis = st.session_state.get("scenario_kpis")
 if kpis is not None:
+    kpis = kpis.copy()
+    base_cost = kpis.loc[kpis["scenario"] == "Base", "total_cost"].iloc[0]
+    kpis.insert(3, "cost_vs_base_pct", ((kpis["total_cost"] / base_cost - 1) * 100).round(1))
+
     st.subheader("Comparison of the KPIs")
     st.dataframe(kpis.set_index("scenario"))
 
     solved = kpis[kpis["status"] == "optimal"].set_index("scenario")
     st.subheader("Total cost by scenario")
-    st.bar_chart(solved["total_cost"])
+    try:
+        st.bar_chart(solved["total_cost"], sort=False)      # keep the order of the list
+    except TypeError:                                       # older Streamlit without `sort`
+        st.bar_chart(solved["total_cost"])
 
-    failed = kpis[kpis["status"] != "optimal"]
-    for _, row in failed.iterrows():
+    for _, row in kpis[kpis["status"] != "optimal"].iterrows():
         st.error(f"{row['scenario']}: {row['status']}")
