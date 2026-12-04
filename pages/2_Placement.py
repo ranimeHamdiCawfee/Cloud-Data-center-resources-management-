@@ -17,7 +17,7 @@ from models.common import InfeasibleError
 from models.m1_placement import budget_curve, m1_inputs, min_feasible_budget
 from ui_common import run_models, setup_page
 
-setup_page("Placement (M1)")
+setup_page("Placement")
 st.caption("Which servers do we pay for, and on which servers does each service replica run? "
            "Integer model (PLNE): replicas, CPU / RAM capacity, geo-redundancy, data residency, "
            "anti-affinity and capex budget.")
