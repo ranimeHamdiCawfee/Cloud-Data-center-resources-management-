@@ -13,7 +13,7 @@ import streamlit as st
 
 from ui_common import run_models, setup_page
 
-setup_page("Routing and energy (M3)")
+setup_page("Routing and energy")
 
 SOURCE_COLORS = {"solar": "#E8A317", "green": "#2E8B57", "grid": "#5B6C8F", "diesel": "#8B3A3A"}
 CAUSE_TEXT = {
