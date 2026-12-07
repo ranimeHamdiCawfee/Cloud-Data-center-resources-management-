@@ -21,7 +21,7 @@ from models.common import InfeasibleError                    # noqa: E402
 from models.m2_autoscaling import placement_from_table       # noqa: E402
 from ui_common import run_models, setup_page                 # noqa: E402
 
-setup_page("Autoscaling (M2)")
+setup_page("Autoscaling")
 st.caption("Which servers are switched ON in each period, so demand is served at the lowest energy + start-up cost.")
 
 if st.session_state.data is None:
