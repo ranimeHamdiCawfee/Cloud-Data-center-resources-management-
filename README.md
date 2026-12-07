@@ -16,13 +16,13 @@ A data center can serve a service only if it hosts a replica of it on a server t
 ## Team
 | # | Name | Role |
 |---|---|---|
-| 1 | [name] | M1 placement model and page |
-| 2 | [name] | M2 autoscaling model and page |
-| 3 | [name] | M3 routing and energy model and page |
-| 4 | [name] | Data, loader, export |
-| 5 | [name] | Application (layout, Scenarios, Dashboard) |
-| 6 | [name] | Charts and maps |
-| 7 | [name] | Scenarios, report, shared files |
+| 1 | Baha Zouabi | M1 placement model and page |
+| 2 | Khadija Ben Taleb | M2 autoscaling model and page |
+| 3 | Lina Cherif| M3 routing and energy model and page |
+| 4 | Ons Najjar | Data, loader, export |
+| 5 | Ranim Hamdi| Application (layout, Scenarios, Dashboard) |
+| 6 | Yosr Dhouibi | Charts and maps |
+| 7 | Feriel Ferah | Scenarios, report, shared files |
 
 Project for the RO course, deadline 12 December 2026.
 
