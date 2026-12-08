@@ -1,0 +1,87 @@
+"""Maintenance page (M5): when to take each server out of service. Owner: Person 5 (new module)."""
+import pandas as pd
+import streamlit as st
+
+from models.common import InfeasibleError
+from models.m5_maintenance import solve_m5
+from ui_common import run_models, setup_page
+
+setup_page("Maintenance planning (M5)")
+st.caption("Every server selected by M1 must be maintained once. The model chooses the start of each "
+           "maintenance window: a night window costs more labour, a window at the demand peak is risky. "
+           "It keeps enough capacity for the demand and limits the work done at the same time in one data "
+           "center. Model type: PLM.")
+
+if st.session_state.data is None:
+    st.warning("Load a dataset first (Data page).")
+    st.stop()
+if st.session_state.result is None:
+    st.info("M5 starts from the placement of M1. Run the models first.")
+    if st.button("Run the models"):
+        if run_models():
+            st.rerun()
+    st.stop()
+
+result = st.session_state.result
+
+with st.expander("M5 parameters", expanded=True):
+    c = st.columns(5)
+    hours = c[0].slider("Maintenance duration (hours)", 1, 8, 4)
+    labour = c[1].number_input("Labour cost per window", 0.0, 100.0, 5.0)
+    night = c[2].slider("Night premium", 0.0, 2.0, 0.5, 0.1, help="Extra labour cost between 22:00 and 06:00.")
+    max_dc = c[3].slider("Max servers in maintenance per data center", 1, 3, 1)
+    safety = c[4].slider("Capacity safety factor", 1.0, 1.5, 1.1, 0.05,
+                         help="Available capacity must be at least this factor times the demand.")
+
+if st.button("Solve M5"):
+    try:
+        with st.spinner("Solving M5..."):
+            st.session_state.m5 = solve_m5(st.session_state.data, result, st.session_state.params,
+                                           maint_hours=float(hours), labour_cost=labour, night_premium=night,
+                                           safety=safety, max_down_per_dc=max_dc)
+            st.session_state.m5_for = id(result)
+    except InfeasibleError as e:
+        st.session_state.m5 = None
+        st.error(f"{e} Try a shorter maintenance, a lower safety factor or more servers per data center.")
+
+r5 = st.session_state.get("m5")
+if r5 is None or st.session_state.get("m5_for") != id(result):
+    st.info("Click **Solve M5** to compute the maintenance calendar.")
+    st.stop()
+
+k = r5["kpis"]
+c = st.columns(5)
+c[0].metric("Servers maintained", k["servers_maintained"])
+c[1].metric("Window (hours)", k["window_hours"])
+c[2].metric("Labour cost", k["labour_cost"])
+c[3].metric("Max servers down together", k["max_servers_down"])
+c[4].metric("Smallest capacity margin (%)", k["min_margin_pct"])
+
+cal, margin = r5["calendar"], r5["margin"]
+st.subheader("Maintenance calendar")
+st.caption("A coloured cell = the server is in maintenance during that period.")
+periods = list(margin.period)
+grid = pd.DataFrame(0, index=list(cal.server_id), columns=periods)
+for _, row in cal.iterrows():
+    grid.loc[row.server_id, row.start_period:row.end_period] = 1
+try:
+    import plotly.express as px
+    fig = px.imshow(grid.values, x=periods, y=list(grid.index), aspect="auto",
+                    color_continuous_scale=[[0, "#eef2f7"], [1, "#d62728"]], zmin=0, zmax=1)
+    fig.update_layout(coloraxis_showscale=False, xaxis_title="period", yaxis_title="server",
+                      margin=dict(l=0, r=0, t=10, b=0))
+    st.plotly_chart(fig)
+except ImportError:
+    st.dataframe(grid)
+
+st.subheader("Demand and available capacity")
+st.line_chart(margin.set_index("period")[["demand", "capacity_available"]])
+
+left, right = st.columns(2)
+with left:
+    st.subheader("Calendar table")
+    st.dataframe(cal, hide_index=True)
+with right:
+    st.subheader("Capacity margin per period")
+    st.dataframe(margin, hide_index=True)
+st.caption(f"Solver: {r5['n_vars']} variables, {r5['n_constrs']} constraints.")
