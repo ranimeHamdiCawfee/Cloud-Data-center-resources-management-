@@ -1,5 +1,5 @@
 [
-  {"name": "Traffic peak (x1.5, evening)", "demand_mult": 1.5, "demand_window": [8, 11]},
+  {"name": "Traffic peak (x1.5, evening)", "demand_mult": 1.5, "demand_hours": [16, 24]},
   {"name": "DC outage Sfax - fixed placement", "disable_dcs": ["SFX"], "replan": false},
   {"name": "DC outage Sfax - re-planned", "disable_dcs": ["SFX"], "replan": true},
   {"name": "Energy price shock (+40%)", "grid_price_mult": 1.4},

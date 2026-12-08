@@ -4,7 +4,7 @@ pandas
 openpyxl
 scipy
 pytest
-# for the UI (to be added by the team)
+# UI
 streamlit
 plotly
 folium

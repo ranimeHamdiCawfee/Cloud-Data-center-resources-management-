@@ -10,7 +10,7 @@ import sys
 import pandas as pd
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from core.data_loader import load_dir, save_dir, validate
+from core.data_loader import load_dir, validate
 from core.generator import generate
 from core.pipeline import Params, run_chain
 from core.scenarios import load_scenarios, run_scenarios
@@ -27,7 +27,7 @@ if args.data:
     data = load_dir(args.data)
 else:
     data = generate(args.seed, args.size)
-    save_dir(data, "data/sample")
+    # Keep the team-owned sample dataset unchanged; generated data stays in memory.
 errs = validate(data)
 if errs:
     sys.exit("Data problems:\n - " + "\n - ".join(errs))
@@ -38,14 +38,15 @@ if args.no_scenarios:
     r = run_chain(data, params, verbose=True)
     kpis, results = pd.DataFrame([dict(scenario="Base", **r["kpis"])]), {"Base": r}
 else:
-    kpis, results = run_scenarios(data, load_scenarios("data/scenarios.json"), params)
+    kpis, results = run_scenarios(data, load_scenarios(os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "scenarios.json")), params)
 
 pd.set_option("display.width", 250, "display.max_columns", 30)
 print(kpis.T.to_string())
 with pd.ExcelWriter(os.path.join(args.out, "results.xlsx")) as xw:
     kpis.to_excel(xw, sheet_name="kpis", index=False)
+    scenario_indices = {name: i for i, name in enumerate(kpis.scenario)}
     for name, r in results.items():
-        short = name[:20].replace("/", "-")
+        short = f"{scenario_indices[name]:02d}_" + "".join(c if c not in '[]:*?/\\' else "_" for c in name)[:17]
         for tname, df in r["tables"].items():
             df.to_excel(xw, sheet_name=f"{short}_{tname}"[:31], index=False)
 print("Saved", os.path.join(args.out, "results.xlsx"))
