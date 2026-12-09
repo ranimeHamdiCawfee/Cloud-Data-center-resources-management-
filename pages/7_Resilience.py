@@ -3,9 +3,10 @@ import streamlit as st
 
 from models.common import InfeasibleError
 from models.m4_resilience import solve_m4
+from ui_style import bar, download_table
 from ui_common import run_models, setup_page
 
-setup_page("Resilience (M4)")
+setup_page("Resilience")
 st.caption("What happens if one data center fails? Every region gets a primary and a backup data center. "
            "The model keeps latency low and checks that no surviving data center is overloaded after any "
            "single failure (the N-1 rule). Model type: PLM (binary choices + continuous overload).")
@@ -66,7 +67,7 @@ loads = r4["loads"]
 st.subheader("Utilisation of each data center after a failure")
 st.caption("Each group of bars is one failure case. Above 100 % = overloaded.")
 pivot = loads.pivot_table(index="failed_dc", columns="dc_id", values="utilisation_pct")
-st.bar_chart(pivot)
+bar(pivot, None, "Data center that fails", "Utilisation (%)", hline=100, hline_label="capacity limit")
 
 left, right = st.columns(2)
 with left:
@@ -75,4 +76,5 @@ with left:
 with right:
     st.subheader("Load after each failure")
     st.dataframe(loads, hide_index=True)
+download_table(r4["assignment"], "resilience_plan.csv")
 st.caption(f"Solver: {r4['n_vars']} variables, {r4['n_constrs']} constraints.")

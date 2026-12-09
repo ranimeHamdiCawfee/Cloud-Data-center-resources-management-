@@ -6,9 +6,10 @@ import streamlit as st
 from core.scenarios import apply, load_scenarios
 from models.common import InfeasibleError
 from models.m6_migration import migration_tradeoff, solve_m6
+from ui_style import bar, download_table
 from ui_common import run_models, setup_page
 
-setup_page("Migration (M6)")
+setup_page("Migration")
 st.caption("A change happens (more demand, a data center down, failing servers). Moving a replica costs "
            "something, so the model looks for the cheapest mix of moving replicas and buying servers, "
            "starting from the placement of M1. Model type: PLNE (all variables are binary).")
@@ -80,6 +81,7 @@ left, right = st.columns(2)
 with left:
     st.markdown("**Replicas to move**")
     st.dataframe(r6["moves"], hide_index=True)
+    download_table(r6["moves"], "migration_plan.csv")
 with right:
     st.markdown("**New servers to buy**")
     st.write(", ".join(r6["bought"]) if r6["bought"] else "None")
@@ -93,4 +95,6 @@ t = st.session_state.get("m6_tradeoff")
 if t is not None and st.session_state.get("m6_tradeoff_for") == id(result):
     st.dataframe(t, hide_index=True)
     if "replicas_moved" in t.columns:
-        st.bar_chart(t.set_index("mig_per_gb")[["replicas_moved", "servers_bought"]])
+        bar(t.set_index("mig_per_gb")[["replicas_moved", "servers_bought"]].rename(
+        columns={"replicas_moved": "Replicas moved", "servers_bought": "Servers bought"}),
+        None, "Migration price (per GB of memory)", "Number")

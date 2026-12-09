@@ -5,7 +5,7 @@ between runs, so everything we want to keep (dataset, parameters, last result)
 is stored in st.session_state.
 """
 import streamlit as st
-
+from ui_style import apply_style
 from core.data_loader import validate
 from core.generator import generate
 from core.pipeline import Params, run_chain
@@ -14,7 +14,8 @@ from models.common import InfeasibleError
 
 def setup_page(title):
     """Call this first in every page: page settings, title, shared memory, sidebar status."""
-    st.set_page_config(page_title="Cloud resource management", layout="wide")
+    st.set_page_config(page_title="Cloud resource management", page_icon="🌐", layout="wide")
+    apply_style()
     st.title(title)
     if "data" not in st.session_state:
         st.session_state.data = None        # the loaded dataset (dict of tables)

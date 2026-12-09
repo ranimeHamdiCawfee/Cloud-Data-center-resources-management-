@@ -4,9 +4,10 @@ import streamlit as st
 
 from models.common import InfeasibleError
 from models.m5_maintenance import solve_m5
+from ui_style import download_table, line
 from ui_common import run_models, setup_page
 
-setup_page("Maintenance planning (M5)")
+setup_page("Maintenance planning")
 st.caption("Every server selected by M1 must be maintained once. The model chooses the start of each "
            "maintenance window: a night window costs more labour, a window at the demand peak is risky. "
            "It keeps enough capacity for the demand and limits the work done at the same time in one data "
@@ -75,7 +76,9 @@ except ImportError:
     st.dataframe(grid)
 
 st.subheader("Demand and available capacity")
-st.line_chart(margin.set_index("period")[["demand", "capacity_available"]])
+line(margin.set_index("period")[["demand", "capacity_available"]].rename(
+    columns={"demand": "Demand", "capacity_available": "Available capacity"}),
+    None, "Period", "vCPU", colors={"Demand": "#d6336c", "Available capacity": "#1f6feb"})
 
 left, right = st.columns(2)
 with left:
@@ -84,4 +87,5 @@ with left:
 with right:
     st.subheader("Capacity margin per period")
     st.dataframe(margin, hide_index=True)
+download_table(cal, "maintenance_calendar.csv")
 st.caption(f"Solver: {r5['n_vars']} variables, {r5['n_constrs']} constraints.")

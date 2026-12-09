@@ -5,8 +5,11 @@ import streamlit as st
 
 from core.scenarios import load_scenarios, run_scenarios
 from ui_common import setup_page
+from ui_style import bar, download_table, friendly_columns
 
 setup_page("Scenarios")
+st.caption("What happens to the cost and the service if something changes? Pick scenarios, run them, "
+           "and compare them with the Base case.")
 
 if st.session_state.data is None:
     st.warning("Load a dataset first (Data page).")
@@ -86,7 +89,7 @@ st.session_state.chosen_saved = chosen   # remember the choice for when you come
 with st.expander("What each scenario changes"):
     st.json([s for s in all_scenarios if s["name"] in chosen])
 
-if st.button("Run scenarios"):
+if st.button("Run scenarios", type="primary"):
     selected = [s for s in all_scenarios if s["name"] in chosen]
     with st.spinner("Solving the base case and each scenario..."):
         kpis, results = run_scenarios(data, selected, st.session_state.params, verbose=False)
@@ -99,16 +102,27 @@ if kpis is not None:
     kpis = kpis.copy()
     base_cost = kpis.loc[kpis["scenario"] == "Base", "total_cost"].iloc[0]
     kpis.insert(3, "cost_vs_base_pct", ((kpis["total_cost"] / base_cost - 1) * 100).round(1))
+    solved = kpis[kpis["status"] == "optimal"]
 
-    st.subheader("Comparison of the KPIs")
-    st.dataframe(kpis.set_index("scenario"))
+    st.subheader("Comparison with the Base case")
+    main_cols = ["scenario", "status", "total_cost", "cost_vs_base_pct", "capex", "energy_cost", "servers_used",
+                 "unserved_pct", "avg_latency_ms", "renewable_pct", "co2_kg"]
+    main_cols = [c for c in main_cols if c in kpis.columns]
+    st.dataframe(friendly_columns(kpis[main_cols]), hide_index=True)
+    with st.expander("All the indicators"):
+        st.dataframe(friendly_columns(kpis), hide_index=True)
+    download_table(kpis, "scenarios_comparison.csv")
 
-    solved = kpis[kpis["status"] == "optimal"].set_index("scenario")
-    st.subheader("Total cost by scenario")
-    try:
-        st.bar_chart(solved["total_cost"], sort=False)      # keep the order of the list
-    except TypeError:                                       # older Streamlit without `sort`
-        st.bar_chart(solved["total_cost"])
+    if len(solved):
+        left, right = st.columns(2)
+        with left:
+            bar(solved.set_index("scenario")[["total_cost"]].rename(columns={"total_cost": "Total cost"}),
+                "Total cost by scenario", "", "Cost")
+        with right:
+            parts = solved.set_index("scenario")[["capex", "energy_cost", "startup_cost", "unserved_penalty"]]
+            parts = parts.rename(columns={"capex": "Purchase (capex)", "energy_cost": "Energy",
+                                          "startup_cost": "Start-ups", "unserved_penalty": "Unserved penalty"})
+            bar(parts, "What the cost is made of", "", "Cost", stacked=True)
 
     for _, row in kpis[kpis["status"] != "optimal"].iterrows():
         st.error(f"{row['scenario']}: {row['status']}")

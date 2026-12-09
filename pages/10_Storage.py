@@ -3,9 +3,13 @@ import streamlit as st
 
 from models.common import InfeasibleError
 from models.m7_storage import solve_m7, storage_tradeoff
+from ui_style import download_table, line
 from ui_common import run_models, setup_page
 
-setup_page("Battery storage (M7)")
+BATTERY_COLORS = {"Consumption": "#1b2430", "Solar": "#f59f00", "Grid": "#868e96", "Charge": "#1f6feb",
+                  "Discharge": "#2f9e44"}
+
+setup_page("Battery storage")
 st.caption("Solar power is free at midday and the grid is expensive in the evening. A battery stores the "
            "cheap energy and gives it back when it is expensive. The model decides in which data centers to "
            "install a battery, how big, and when to charge and discharge it. Model type: PLM.")
@@ -70,11 +74,13 @@ one = sched[sched.dc_id == dc].set_index("period")
 left, right = st.columns(2)
 with left:
     st.markdown("**Power (kW)**: consumption, solar, grid, battery")
-    st.line_chart(one[["load_kw", "solar_kw", "grid_kw", "charge_kw", "discharge_kw"]])
+    line(one[["load_kw", "solar_kw", "grid_kw", "charge_kw", "discharge_kw"]].rename(columns={
+        "load_kw": "Consumption", "solar_kw": "Solar", "grid_kw": "Grid", "charge_kw": "Charge",
+        "discharge_kw": "Discharge"}), None, "Period", "kW", colors=BATTERY_COLORS)
 with right:
     st.markdown("**Energy stored (kWh) and grid price**")
-    st.line_chart(one[["stored_kwh"]])
-    st.line_chart(one[["grid_price"]])
+    line(one[["stored_kwh"]].rename(columns={"stored_kwh": "Stored energy (kWh)"}), None, "Period", "kWh")
+    line(one[["grid_price"]].rename(columns={"grid_price": "Grid price"}), None, "Period", "Price per kWh", step=True)
 
 st.subheader("How much storage is worth buying?")
 st.caption("Saving for several total storage budgets: the first kWh save the most.")
@@ -84,5 +90,6 @@ if st.button("Compare several budgets"):
 t = st.session_state.get("m7_tradeoff")
 if t is not None and st.session_state.get("m7_tradeoff_for") == id(result):
     st.dataframe(t, hide_index=True)
-    st.line_chart(t.set_index("budget_kwh")[["saving"]])
+    line(t.set_index("budget_kwh")[["saving"]].rename(columns={"saving": "Saving"}), None, "Total storage budget (kWh)", "Saving")
+download_table(sched, "storage_schedule.csv")
 st.caption(f"Solver: {r7['n_vars']} variables, {r7['n_constrs']} constraints.")
