@@ -1,55 +1,151 @@
 # Cloud / Data Center Resource Management (RO project, Python + Gurobi)
 
-Three interconnected optimisation modules sharing one dataset:
+Decision-support suite for a cloud provider with several data centers (Tunis, Sousse, Sfax, Gabes).
+Seven optimisation modules share one dataset and are used from one Streamlit application.
 
-| Module | Class | File | Role |
+| Module | Type | File | Question |
 |---|---|---|---|
-| M1 Placement | PLNE (binary) | `models/m1_placement.py` | choose servers and place replicas (geo-redundancy, data residency, anti-affinity, budget) |
-| M2 Autoscaling | PLM (binary + continuous) | `models/m2_autoscaling.py` | hourly ON/OFF schedule, start-up costs, minimum up time, DC power cap, load split |
-| M3 Routing & energy | PL (continuous) | `models/m3_routing_energy.py` | route region demand to DCs (latency SLA, bandwidth), energy mix (grid / solar / green contract / diesel), renewable quota |
+| M1 Placement | PLNE (binary) | `models/m1_placement.py` | Which servers do we buy and on which servers does each service replica run? (geo-redundancy, data residency, anti-affinity, capex budget) |
+| M2 Autoscaling | PLM (binary + continuous) | `models/m2_autoscaling.py` | Which servers are ON in each period? (start-up costs, minimum up time, power cap, load split) |
+| M3 Routing and energy | PL (continuous) | `models/m3_routing_energy.py` | Where does each region send its traffic, and which energy sources feed each data center? (latency SLA, bandwidth, renewable quota) |
+| M4 Resilience | PLM | `models/m4_resilience.py` | Which backup data center for each region, so that no data center is overloaded after one failure (N-1)? |
+| M5 Maintenance | PLM | `models/m5_maintenance.py` | When is each server taken out of service, keeping enough capacity? |
+| M6 Migration | PLNE (binary) | `models/m6_migration.py` | After a change (more demand, a data center down), which replicas do we move and which servers do we buy? |
+| M7 Battery storage | PLM | `models/m7_storage.py` | Is a battery worth installing in each data center, how big, and when does it charge and discharge? |
 
-Chain (`core/pipeline.py`): M1 -> M2 -> M3. M1 reserves `headroom x peak` capacity per service, M2 switches the
-selected servers on/off per period, M3 routes traffic on the servers that are ON. Feedback loop: if M3 leaves demand
-unserved, M2 is re-solved with a 10 % larger demand margin (stops as soon as it no longer helps).
-A data center can serve a service only if it hosts a replica of it on a server that is ON.
+More details and the models of M4 to M7: `docs/NEW_MODULES.md` and `docs/MODULE_M7.md`.
 
-Project for the RO course, deadline 12 December 2026.
+## How the modules are connected
+```
+data (CSV / Excel / JSON)
+   |
+   v
+M1 placement --> M2 autoscaling --> M3 routing and energy
+   |                  ^                    |
+   |                  |  feedback loop     |  if demand stays unserved,
+   |                  +--------------------+  M2 is re-solved with a 10 % larger margin
+   |                                       |
+   +--> M4 resilience   (servers chosen by M1, peak demand per region)
+   +--> M5 maintenance  (servers and services of M1, demand per period)
+   +--> M6 migration    (placement of M1 and a changed dataset from a scenario)
+                                           +--> M7 battery storage (power consumed, from M3)
+```
+- The chain M1 -> M2 -> M3 is in `core/pipeline.py` (`run_chain`). M1 reserves `headroom x peak` capacity per service,
+  M2 switches the selected servers on or off in each period, M3 routes the traffic on the servers that are ON.
+  A data center can serve a service only if it hosts a replica of it on a server that is ON.
+- M4 to M7 only read the results of the chain. They do not change M1, M2 or M3.
+- Scenarios (`core/scenarios.py`) change the data or the parameters and re-run the chain. M6 turns any scenario
+  into a migration plan.
+
+## Application (Streamlit)
+```
+streamlit run app.py
+```
+Open the address shown in the terminal (usually http://localhost:8501). Start with the **Data** page
+(load the sample dataset or your own files), then click **Run the models** on the home page.
+
+| Page | What it shows |
+|---|---|
+| app (home) | Load the sample dataset, run the three models, main KPIs |
+| 1 Data | Load CSV / Excel / JSON, validation messages, tables, map of data centers and regions |
+| 2 Placement (M1) | Parameters, KPIs, map, service x server matrix, budget analysis |
+| 3 Autoscaling (M2) | ON/OFF schedule of the servers, load and cost per period |
+| 4 Routing Energy (M3) | Traffic flows, latency, energy mix, CO2 |
+| 5 Scenarios | Run predefined scenarios or create your own, compare the KPIs with the Base case |
+| 6 Dashboard | All KPIs and charts of the last run, result tables |
+| 7 Resilience (M4) | Primary and backup data center of each region, utilisation after each failure |
+| 8 Maintenance (M5) | Maintenance calendar, demand and available capacity |
+| 9 Migration (M6) | Replicas to move and servers to buy for a scenario, moving or buying trade-off |
+| 10 Storage (M7) | Battery size per data center, daily schedule, saving as a function of the budget |
+
+The pages share their data through `st.session_state` (keys `data`, `params`, `result`). Common code (page setup,
+loading, running the models) is in `ui_common.py`.
+
+## Install and run
+```
+python -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+python run_demo.py                 # generate the small dataset, run Base + 7 scenarios, print the KPIs
+python run_demo.py --data data/sample --no-scenarios
+streamlit run app.py
+```
+Results are exported to `outputs/results.xlsx` (KPI table and all result tables).
+
+**Gurobi license.** `pip install gurobipy` gives a restricted license (2000 variables and 2000 constraints). It is
+enough for the small and medium sample datasets, but larger datasets need the free academic license
+(university e-mail, then `grbgetkey`). Each member needs his own license file. Never commit `gurobi.lic`.
+
+## Tests
+```
+python tests/test_smoke.py                   # whole chain on the generated dataset
+python -m pytest -q tests/                   # all tests
+python -m pytest -q tests/test_m4_m5_m6.py   # M4, M5, M6
+python -m pytest -q tests/test_m7_storage.py # M7
+```
+Each module has examples solved by hand (known optimum), tests of the infeasible cases and checks of every
+constraint on the generated dataset. Without Gurobi the tests use a scipy-based substitute (`tests/gp_shim.py`);
+the official results must come from real Gurobi.
+
+## Data (loaded dynamically, nothing hard-coded)
+`core/data_loader.py` loads a folder of CSV files, an Excel workbook (one sheet per table) or a JSON file, and
+`validate()` returns readable error messages (shown in the Data page).
+Tables: `datacenters`, `servers`, `services`, `conflicts`, `regions`, `demand`, `links`, `energy`, `meta`.
+`core/generator.py` creates seeded sample data (`size="small"`: 12 periods of 2 h, `"medium"`: 24 hourly periods).
+Demand is in vCPU-equivalents. The sample dataset is in `data/sample/`.
+
+## Scenarios (`data/scenarios.json`)
+Keys: `demand_mult`, `demand_window` (first and last period), `grid_price_mult`, `disable_dcs`,
+`failure_rate` + `seed`, `capex_budget_mult`, `renewable_share`, `replan` (false = keep the base placement).
+Predefined scenarios: traffic peak, Sfax outage (fixed placement and re-planned), energy price shock,
+demand growth, green policy, server failures. The Scenarios page also builds your own scenario from a form.
+An infeasible scenario is shown as an error row, not as a crash.
+
+Notes: M1 already minimises capex, so any capex budget below the base cost is infeasible by construction.
+Whole-day demand multipliers of about 1.3 and more are infeasible for M1 (and M6) on the sample dataset: the large
+replicas only fit on the big servers. Add servers to `data/sample/servers.csv` to study bigger changes.
+
+## Model sizes (sample dataset, small)
+| Module | Variables | Constraints |
+|---|---|---|
+| M1 | 250 | 525 |
+| M2 | 756 | 792 |
+| M3 | about 770 per period | |
+| M4 | 496 | 448 |
+| M5 | 89 | 200 |
+| M6 | about 325 (Sfax down) | |
+| M7 | 222 | 189 |
+
+All of them are below the restricted license limit. Medium dataset: M2 has 1224 variables and 1152 constraints.
+
+## Project layout
+```
+app.py, ui_common.py        Streamlit home page and shared page helpers
+pages/                      one file per page (1_Data ... 10_Storage)
+models/                     m1 ... m7 and common.py (model creation, solve, errors)
+core/                       generator, data_loader, pipeline (run_chain, KPIs), scenarios
+viz/                        charts, maps, export
+data/                       sample dataset and scenarios.json
+tests/                      tests of every module
+docs/                       notes on the models M4 to M7
+run_demo.py                 command-line demo
+OWNERS.md                   who owns which file
+```
+
 
 ## Team workflow
 - Owners of each file: see `OWNERS.md`. Only the owner edits a file.
 - Work on your own branch (`git checkout -b person3-m3`), open a pull request into `main`, one other member reviews.
 - `main` must always run: `python run_demo.py` and `python tests/test_smoke.py` before every merge.
-- NEVER commit `gurobi.lic` or `outputs/`.
+- Never commit `gurobi.lic` or `outputs/`.
 
-## Install and run
-```
-pip install -r requirements.txt
-# Gurobi: pip install gurobipy gives a RESTRICTED license (2000 vars / 2000 constraints).
-# Each member should request the free academic license (university e-mail) and run `grbgetkey`.
-python run_demo.py                  # generate small dataset -> data/sample, run base + 7 scenarios
-python run_demo.py --data data/sample --no-scenarios
-python tests/test_smoke.py          # smoke tests
-```
-Results: KPI table printed, all tables exported to `outputs/results.xlsx`.
-
-## Data (dynamic loading, nothing hard-coded)
-`core/data_loader.py` loads a folder of CSV files, an Excel workbook (one sheet per table) or a JSON file, and
-`validate()` returns readable error messages (use them in the UI). Tables: datacenters, servers, services,
-conflicts, regions, demand, links, energy, meta. `core/generator.py` creates seeded sample data
-(`size="small"`: 12 periods of 2 h; `"medium"`: 24 hourly periods). Demand is in vCPU-equivalents.
-
-## Scenarios (`data/scenarios.json`)
-Keys: `demand_mult`, `demand_window`, `grid_price_mult`, `disable_dcs`, `failure_rate` + `seed`,
-`capex_budget_mult` (relative to base capex; note that M1 already minimises capex, so any budget below the base
-cost is infeasible by construction), `renewable_share`, `replan` (false = keep the base placement).
-
-## Model sizes (measured, base instance)
-small: M1 250 vars, M2 756 vars / 792 constraints, M3 about 770 vars per period.
-medium: M2 1224 vars / 1152 constraints. Bigger datasets (more servers or services) can exceed the restricted
-license: get the academic license.
-
-## Known limitations / ideas
+## Known limitations and ideas
 - M3 aggregates capacity per (service, DC), not per server.
 - Capex of servers in a disabled DC still counts (sunk cost).
-- Costs and power values are stylised; replace them with realistic data.
-- Not yet implemented: Streamlit UI, Folium maps, Plotly charts (planned in `viz/` and `pages/`), optional M4 failover paths.
+- M4 works with the peak demand of each region and the total capacity of a data center (aggregated, not per service);
+  residency rules are not applied to the backup choice.
+- M5 uses one maintenance window per server and a stylised labour and risk cost.
+- M6 prices a migration with a fixed cost plus a cost per GB of memory; the transfer time is not modelled.
+- M7 uses stylised battery prices and a fixed efficiency; the battery of one data center cannot feed another one.
+- Costs, power values and prices are stylised: replace them with realistic data.
+- Ideas: failover paths in the network, several days in M7, demand uncertainty (stochastic or robust versions).
