@@ -13,17 +13,6 @@ selected servers on/off per period, M3 routes traffic on the servers that are ON
 unserved, M2 is re-solved with a 10 % larger demand margin (stops as soon as it no longer helps).
 A data center can serve a service only if it hosts a replica of it on a server that is ON.
 
-## Team
-| # | Name | Role |
-|---|---|---|
-| 1 | Baha Zouabi | M1 placement model and page |
-| 2 | Khadija Ben Taleb | M2 autoscaling model and page |
-| 3 | Lina Cherif| M3 routing and energy model and page |
-| 4 | Ons Najjar | Data, loader, export |
-| 5 | Ranim Hamdi| Application (layout, Scenarios, Dashboard) |
-| 6 | Yosr Dhouibi | Charts and maps |
-| 7 | Feriel Ferah | Scenarios, report, shared files |
-
 Project for the RO course, deadline 12 December 2026.
 
 ## Team workflow
