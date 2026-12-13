@@ -37,7 +37,7 @@ if data is not None:
         kpi_row(k, ["avg_utilisation_pct", "energy_kwh", "co2_kg", "renewable_pct"])
         st.page_link("pages/6_Dashboard.py", label="Open dashboard", icon="📊")
         download_results(result)
-        with st.expander("Active locations"):
+        if st.checkbox("Show active locations on the map", key="home_show_map"):
             show_dataset_map(data, "home_map", height=340)
     else:
         show_dataset_map(data, "home_map", height=340)

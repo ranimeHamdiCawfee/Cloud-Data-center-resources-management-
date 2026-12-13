@@ -462,8 +462,20 @@ def results_excel_bytes(result):
 
 def download_results(result, key="dl_results"):
     import streamlit as st
-    st.download_button("⬇ Download the results (Excel)", results_excel_bytes(result), file_name="results.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=key)
+    # Streamlit builds widgets even inside closed expanders. Defer workbook creation
+    # until requested and reuse it only for the exact result object and currency.
+    cache_key = "_prepared_result_excel"
+    unit = currency_unit()
+    cached = st.session_state.get(cache_key)
+    if cached is not None and (cached[0] is not result or cached[1] != unit):
+        st.session_state.pop(cache_key, None)
+        cached = None
+    if st.checkbox("Prepare results for Excel download", key=f"{key}_prepare"):
+        if cached is None:
+            cached = (result, unit, results_excel_bytes(result))
+            st.session_state[cache_key] = cached
+        st.download_button("⬇ Download the results (Excel)", cached[2], file_name="results.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", key=key)
 
 
 def download_table(df, filename, text="⬇ Download this table (CSV)", key=None):

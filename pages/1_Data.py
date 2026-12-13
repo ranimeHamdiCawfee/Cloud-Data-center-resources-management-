@@ -69,11 +69,14 @@ with st.expander("Currency and cost units"):
 
 render_location_editor()
 with st.expander("Edit tables / delete rows", expanded=False):
-    render_data_editor()
+    if st.checkbox("Enable editing (loads all tables)", key="enable_dataset_editor",
+                   help="Keep enabled until your changes are applied or discarded."):
+        render_data_editor()
 with st.expander("Preview active data & export", expanded=False):
     names = [t for t in dl.TABLES if t in data]
     name = st.selectbox("Table", names, key="data_preview_table")
     st.caption(f"{len(data[name])} rows")
     st.dataframe(data[name], use_container_width=True, hide_index=True)
-    st.download_button("Excel workbook", to_excel_bytes(data), file_name="dataset.xlsx",
-                       mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    if st.checkbox("Prepare Excel workbook", key="prepare_dataset_excel"):
+        st.download_button("Excel workbook", to_excel_bytes(data), file_name="dataset.xlsx",
+                           mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

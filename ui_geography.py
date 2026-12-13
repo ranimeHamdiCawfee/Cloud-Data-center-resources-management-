@@ -26,6 +26,9 @@ def location_picker(key):
         return dict(name=name.strip(), country=code, lat=lat, lon=lon) if name.strip() else None
     query = st.text_input("City name", placeholder="e.g. Athens", key=key+"_query")
     if mode == "Catalogue":
+        if not query.strip():
+            st.caption("Enter a city name to search the catalogue.")
+            return None
         candidates = geo.city_matches(code, query)
     else:
         sig = (code, query.strip())

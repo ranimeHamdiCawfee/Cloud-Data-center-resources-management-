@@ -21,22 +21,33 @@ GREECE = [("Athens", 37.984, 23.728), ("Thessaloniki", 40.641, 22.935),
 
 @lru_cache(maxsize=1)
 def _catalogue():
+    """Create a lazy GeoNames reader. The city database is not read on startup."""
     try:
         import geonamescache
-        gc = geonamescache.GeonamesCache(min_city_population=1000)
-        return gc.get_countries(), gc.get_cities()
+        return geonamescache.GeonamesCache(min_city_population=1000)
     except ImportError:
-        return {}, {}
+        return None
+
+
+@lru_cache(maxsize=1)
+def _countries():
+    catalogue = _catalogue()
+    return catalogue.get_countries() if catalogue is not None else {}
+
+
+@lru_cache(maxsize=1)
+def _all_cities():
+    catalogue = _catalogue()
+    return catalogue.get_cities() if catalogue is not None else {}
 
 
 def country_names():
-    countries, _ = _catalogue()
-    return dict(sorted({**FALLBACK_COUNTRIES, **{k: v["name"] for k, v in countries.items()}}.items(),
+    return dict(sorted({**FALLBACK_COUNTRIES, **{k: v["name"] for k, v in _countries().items()}}.items(),
                        key=lambda item: item[1].casefold()))
 
 
 def catalogue_available():
-    return bool(_catalogue()[0])
+    return bool(_countries())
 
 
 def normalise(s):
@@ -55,7 +66,7 @@ def _record(name, lat, lon, code, population=0, detail="", identifier=""):
 @lru_cache(maxsize=300)
 def cities_in_country(code):
     code = code.upper()
-    _, all_cities = _catalogue()
+    all_cities = _all_cities()
     found = [_record(c["name"], c["latitude"], c["longitude"], code, c.get("population", 0),
                      c.get("admin1code", ""), c.get("geonameid", k))
              for k, c in all_cities.items() if c.get("countrycode") == code]
