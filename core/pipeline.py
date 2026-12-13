@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 import pandas as pd
 
+from core.latency import average_latency
 from models.m1_placement import solve_m1
 from models.m2_autoscaling import solve_m2
 from models.m3_routing_energy import solve_m3, RENEWABLE
@@ -16,9 +17,11 @@ class Params:
     lat_weight: float = 0.5         # M1: latency penalty weight in placement cost
     alpha: float = 0.002            # M3: weight of latency in the objective
     renewable_share: float = 0.0    # M3: minimum renewable share theta
-    capex_budget: float = None      # M1: optional budget B
+    capex_budget: float = None      # M1: optional limit on the DAILY amortised server cost
+    invest_budget: float = None     # global purchase budget: servers (M1, M6), then batteries (M7)
+    server_lifetime_days: int = 1825    # used only when servers.purchase_price is absent
     time_limit: float = 60.0        # seconds per solve
-    mip_gap: float = 0.01
+    mip_gap: float = 1e-4           # tight: 1 % could change the number of servers bought
     max_retries: int = 2            # feedback loop iterations (M3 unserved -> bigger M2 margin)
     disabled_dcs: tuple = ()
     failed_servers: tuple = ()
@@ -45,13 +48,7 @@ def run_chain(data, params, placement=None, verbose=False):
     services["cpu_reserve"] = np.maximum(services.cpu, params.headroom * peak.reindex(services.index).fillna(0)
                                          / services.replicas)
 
-    # demand-weighted latency of each service towards each DC (placement cost in M1)
-    lat = links.set_index(["region_id", "dc_id"]).latency_ms
-    avg_lat = {}
-    for a, g in dem.groupby("service_id"):
-        w = g.groupby("region_id").demand.sum()
-        for d in dcs.dc_id:
-            avg_lat[(a, d)] = float((w * lat.xs(d, level="dc_id").reindex(w.index)).sum() / max(w.sum(), 1e-9))
+    avg_lat = average_latency(dem, links, dcs.dc_id)     # placement cost in M1
 
     timing = {}
     t0 = time.time()
@@ -174,3 +171,32 @@ def compute_kpis(out, data, servers, services, dcs, params, dt, n_per):
         feedback_margin=round(out["margin"], 2),
         solve_s=round(sum(out["timing"].values()), 1))
     return {k: (int(v) if isinstance(v, (int, np.integer)) else float(v)) for k, v in kp.items()}
+
+
+def check_maintenance(data, params, result, calendar):
+    """Re-run M2 and M3 with the servers of the M5 calendar unavailable, and compare with the same day
+    without maintenance. `calendar`: M5 table (server_id, start_period, end_period)."""
+    dcs, servers, services, regions, links, energy = _index(data)
+    n_per = int(data["meta"].periods.iloc[0])
+    dt = float(data["meta"].hours_per_period.iloc[0])
+    forbidden = set(servers.index[servers.dc_id.isin(params.disabled_dcs)]) | set(params.failed_servers)
+    dem = data["demand"]
+    demand_at = dem.groupby(["service_id", "period"]).demand.sum().to_dict()
+    lam = {t: g.set_index(["service_id", "region_id"]).demand.to_dict() for t, g in dem.groupby("period")}
+    placement = result["m1"]["placement"]
+    down = {(r.server_id, t) for r in calendar.itertuples() for t in range(r.start_period, r.end_period + 1)}
+
+    def day(unavailable):
+        m2 = solve_m2(servers, services, dcs, placement, demand_at, energy, n_per, dt, params, forbidden,
+                      unavailable=unavailable)
+        res = [solve_m3(servers, services, dcs, regions, links, placement, m2["u"], lam[t], energy,
+                        t, dt, params, forbidden) for t in range(n_per)]
+        unserved = sum(x[3] for r in res for x in r["unserved"])
+        energy_cost = sum(x[5] for r in res for x in r["energy"])
+        return m2, dict(unserved_pct=round(100 * unserved / max(dem.demand.sum(), 1e-9), 3),
+                        energy_cost=round(float(energy_cost), 2), startup_cost=round(float(m2["startups"]), 2))
+
+    normal_m2, normal = day(frozenset())
+    _, with_maintenance = day(down)
+    clashes = sorted((s, t) for (s, t) in down if normal_m2["u"].get((s, t), 0) == 1)
+    return dict(clashes=clashes, normal=normal, maintenance=with_maintenance)

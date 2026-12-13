@@ -1,7 +1,8 @@
 """Streamlit entry point (home page). Owner: Person 5.   Run:  streamlit run app.py"""
 import streamlit as st
 
-from ui_common import load_sample_data, run_models, setup_page
+from ui_common import region_label, run_models, setup_page
+from ui_region import region_picker
 from ui_style import card, download_results, kpi_row, page_links
 
 setup_page("Cloud / Data Center Resource Management")
@@ -13,15 +14,18 @@ data, result = st.session_state.data, st.session_state.result
 # ---------------------------------------------------------------------------- three steps
 c1, c2, c3 = st.columns(3)
 with c1, card():
-    st.markdown("#### 1. Load the data")
-    st.caption("Use the sample dataset (4 data centers in Tunisia), or load and edit your own tables on the Data page.")
-    if st.button("Load the sample dataset", type="primary" if data is None else "secondary"):
-        load_sample_data()
+    st.markdown("#### 1. Choose the region")
+    st.caption("Pick the country or area, or build your own (or load your files) on the Data page.")
+    picked = region_picker(compact=True, key="home_region")
+    if picked:
+        st.session_state.data, st.session_state.data_source = picked
+        st.session_state.result = None
         st.rerun()
     if data is not None:
         n_srv, n_svc = len(data["servers"]), len(data["services"])
-        st.success(f"{len(data['datacenters'])} data centers, {n_srv} servers, {n_svc} services, "
-                   f"{len(data['regions'])} regions, {int(data['meta'].periods.iloc[0])} periods.")
+        where = region_label(data)
+        st.success(f"{where + ': ' if where else ''}{len(data['datacenters'])} data centers, {n_srv} servers, "
+                   f"{n_svc} services, {len(data['regions'])} regions, {int(data['meta'].periods.iloc[0])} periods.")
 with c2, card():
     st.markdown("#### 2. Run the models")
     st.caption("M1 places the services, M2 switches the servers on and off, M3 routes traffic and chooses the energy.")

@@ -93,8 +93,8 @@ def test_ranges_duplicates_and_coverage():
     d["servers"].loc[1, "server_id"] = d["servers"].loc[0, "server_id"]
     assert any("duplicate key" in e for e in dl.validate(d))
     d = _copy(generate())
-    d["links"] = d["links"].iloc[1:]
-    assert any("links must cover" in e for e in dl.validate(d))
+    d["links"] = d["links"][d["links"].region_id != d["links"].region_id.iloc[0]]     # a region cut off
+    assert any("no link to any data center" in e for e in dl.validate(d))
     d = _copy(generate())
     d["energy"] = d["energy"].iloc[1:]
     assert any("periods must be" in e for e in dl.validate(d))

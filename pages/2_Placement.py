@@ -16,6 +16,7 @@ import streamlit as st
 from models.common import InfeasibleError
 from models.m1_placement import budget_curve, m1_inputs, min_feasible_budget
 from ui_common import run_models, setup_page
+from ui_style import current_theme
 
 setup_page("Placement")
 st.caption("Which servers do we pay for, and on which servers does each service replica run? "
@@ -42,8 +43,18 @@ with st.expander("M1 parameters", expanded=st.session_state.result is None):
     budget = None
     if use_budget:
         budget = st.number_input("Capex budget B", 0.0, 1e6, float(params.capex_budget or 300.0), 10.0)
+    st.markdown("**Global investment budget** (money to buy servers, then batteries in M7)")
+    use_invest = st.checkbox("Limit the investment budget", value=params.invest_budget is not None)
+    invest = None
+    c1, c2 = st.columns(2)
+    if use_invest:
+        invest = c1.number_input("Investment budget", 0.0, 1e9, float(params.invest_budget or 600000.0), 10000.0)
+    life = c2.number_input("Server lifetime (years)", 1, 15, int(round(params.server_lifetime_days / 365)),
+                           help="Used to estimate a purchase price (daily cost x lifetime) when the servers "
+                                "table has no purchase_price column.")
     if st.button("Run the models with these parameters", type="primary"):
         params.rho, params.headroom, params.lat_weight, params.capex_budget = rho, headroom, lat_w, budget
+        params.invest_budget, params.server_lifetime_days = invest, 365 * life
         if run_models():
             st.rerun()
 
@@ -66,6 +77,10 @@ k2.metric("Placement cost", f"{m1.get('placement_cost', m1['objective'] - m1['ca
 k3.metric("Servers used", f"{len(m1['used'])} / {len(servers)}")
 k4.metric("Replicas placed", len(placement))
 k5.metric("Data centers used", placement.dc_id.nunique())
+if "investment" in m1:
+    left = "" if params.invest_budget is None else \
+        f" Left for batteries: {params.invest_budget - m1['investment']:,.0f}."
+    st.info(f"Money needed to buy the selected servers: {m1['investment']:,.0f}.{left}")
 if "status" in m1:
     st.caption(f"Solver: {m1['status']}, MIP gap {100 * m1['mip_gap']:.2f} %, "
                f"{m1['n_vars']} variables, {m1['n_constrs']} constraints, "
@@ -77,7 +92,8 @@ drawn = False
 try:
     from streamlit_folium import st_folium
     from viz.maps import placement_map
-    st_folium(placement_map(result, data), height=480, use_container_width=True)
+    st_folium(placement_map(result, data, current_theme()), height=480, use_container_width=True,
+              key=f"placement_map_{current_theme()}")
     drawn = True
 except (NotImplementedError, ImportError):
     pass
@@ -92,8 +108,7 @@ if not drawn:       # fallback until Person 6's placement_map is ready
         hoverinfo="text",
         hovertext=[f"<b>{dcs.city[d]}</b> ({dcs.zone[d]})<br>{int(per_dc.servers[d])} servers used, "
                    f"{int(per_dc.replicas[d])} replicas<br>{per_dc.services[d]}" for d in dcs.index]))
-    fig.update_geos(fitbounds="locations", showcountries=True, showland=True, landcolor="#F4F1EA",
-                    lataxis_range=[30, 38], lonaxis_range=[7, 12])
+    fig.update_geos(fitbounds="locations", showcountries=True, showland=True, landcolor="#F4F1EA")   # fitbounds: any country
     fig.update_layout(height=480, margin=dict(l=0, r=0, t=0, b=0))
     st.plotly_chart(fig, width="stretch")
     st.caption("Bubble size = number of replicas hosted in the data center. Hover for the services.")

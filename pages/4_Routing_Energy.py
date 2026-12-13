@@ -12,6 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ui_common import run_models, setup_page
+from ui_style import current_theme
 
 setup_page("Routing and energy")
 
@@ -92,7 +93,8 @@ drawn = False
 try:
     from streamlit_folium import st_folium
     from viz.maps import flows_map
-    st_folium(flows_map(result, data, period), height=520, use_container_width=True)
+    st_folium(flows_map(result, data, period, current_theme()), height=520, use_container_width=True,
+              key=f"flows_map_{current_theme()}")
     drawn = True
 except (NotImplementedError, ImportError):
     pass
@@ -107,9 +109,9 @@ if not drawn:       # fallback until Person 6's flows_map is ready
                                     lon=[reg.lon[x.region_id], dc.lon[x.dc_id]], mode="lines",
                                     line=dict(width=1 + 6 * x.flow / top, color="#5B6C8F"), opacity=0.6,
                                     hoverinfo="text", showlegend=False,
-                                    text=f"{reg.governorate[x.region_id]} -> {dc.city[x.dc_id]}: {x.flow:.1f} vCPU"))
+                                    text=f"{reg.region_name[x.region_id]} -> {dc.city[x.dc_id]}: {x.flow:.1f} vCPU"))
     fig.add_trace(go.Scattergeo(lat=reg.lat, lon=reg.lon, mode="markers", name="Regions",
-                                marker=dict(size=6, color="#999"), text=reg.governorate, hoverinfo="text"))
+                                marker=dict(size=6, color="#999"), text=reg.region_name, hoverinfo="text"))
     load = usage[usage.period == period].set_index("dc_id")
     fig.add_trace(go.Scattergeo(lat=dc.lat, lon=dc.lon, mode="markers+text", name="Data centers",
                                 marker=dict(size=16, color="#C0392B", symbol="square"),

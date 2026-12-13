@@ -36,7 +36,7 @@ HELP = {
     "cpu": "CPU capacity in vCPU.", "ram_gb": "Memory in GB.",
     "critical": "1 = critical service (needs replicas in 2 data centers), 0 = not critical.",
     "initial_on": "1 = the server is ON at the start of the day.",
-    "allowed_zones": "Zones where the service may run, separated by | (example: N|S).",
+    "allowed_zones": "Residency zones where the service may run, separated by | (example: FR|DE). Use * for no restriction.",
     "replicas": "Number of copies of the service.", "demand": "Demand in vCPU-equivalents.",
     "solar_profile": "Share of the solar capacity available (0 to 1).",
 }
@@ -126,6 +126,7 @@ def render_data_editor():
                 st.error(e)
         else:
             st.session_state.data = new
+            st.session_state.data_raw = new            # the Data page previews this copy
             st.session_state.result = None
             st.success("Data updated. Run the models again to see the effect of your changes.")
     if c[1].button("Discard my edits"):

@@ -25,7 +25,8 @@ except ImportError:
     gp_shim.install()
     REAL_GUROBI = False
 
-from core.generator import generate                                            # noqa: E402
+from core.generator import generate
+from core.zones import zone_allowed                                            # noqa: E402
 from core.pipeline import Params, run_chain                                    # noqa: E402
 from models.m2_autoscaling import (PlacementError, placement_from_table,      # noqa: E402
                                    solve_m2, solve_m2_from_data)
@@ -177,8 +178,7 @@ def simple_placement(data):
     by_dc = {d: list(g.server_id)[:2] for d, g in srv.groupby("dc_id")}
     pl, k = {}, 0
     for _, a in data["services"].iterrows():
-        zones = str(a.allowed_zones).split("|")
-        ok = [d for d in by_dc if dcs.zone[d] in zones]
+        ok = [d for d in by_dc if zone_allowed(a.allowed_zones, dcs.zone[d])]
         pl[a.service_id] = []
         while len(pl[a.service_id]) < a.replicas:
             d = ok[k % len(ok)]

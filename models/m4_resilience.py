@@ -62,44 +62,47 @@ def solve_m4(data, result, params, max_backup_latency=40.0, failover_weight=0.2,
     R = list(dem)
     lat = data["links"].set_index(["region_id", "dc_id"]).latency_ms.to_dict()
 
-    ok_backup = {r: [d for d in D if lat[(r, d)] <= max_backup_latency] for r in R}
+    linked = {r: [d for d in D if (r, d) in lat] for r in R}            # the network may be incomplete
+    ok_backup = {r: [d for d in linked[r] if lat[(r, d)] <= max_backup_latency] for r in R}
     for r in R:
+        if len(linked[r]) < 2:
+            raise InfeasibleError(f"M4 resilience: region {r} has fewer than 2 links, so it has no backup path.")
         if not ok_backup[r]:
             raise InfeasibleError(f"M4 resilience: no data center is within {max_backup_latency} ms of region {r}.")
 
     m = new_model("M4_resilience", params)
-    p = {(r, d): m.addVar(vtype=GRB.BINARY, name=f"p_{r}_{d}") for r in R for d in D}
+    p = {(r, d): m.addVar(vtype=GRB.BINARY, name=f"p_{r}_{d}") for r in R for d in linked[r]}
     b = {(r, d): m.addVar(vtype=GRB.BINARY, name=f"b_{r}_{d}") for r in R for d in ok_backup[r]}
     w = {(r, f, d): m.addVar(lb=0.0, ub=1.0, name=f"w_{r}_{f}_{d}")
-         for r in R for f in D for d in ok_backup[r] if d != f}
+         for r in R for f in linked[r] for d in ok_backup[r] if d != f}
     F = [None] + D
     o = {(f, d): m.addVar(lb=0.0, name=f"o_{f}_{d}") for f in F for d in D if d != f}
 
     m.setObjective(
-        gp.quicksum(dem[r] * lat[(r, d)] * p[r, d] for r in R for d in D)
+        gp.quicksum(dem[r] * lat[(r, d)] * p[r, d] for (r, d) in p)
         + failover_weight * gp.quicksum(dem[r] * lat[(r, d)] * b[r, d] for (r, d) in b)
         + overload_penalty * gp.quicksum(o.values()), GRB.MINIMIZE)
 
     for r in R:
-        m.addConstr(gp.quicksum(p[r, d] for d in D) == 1)                          # (1)
+        m.addConstr(gp.quicksum(p[r, d] for d in linked[r]) == 1)                          # (1)
         m.addConstr(gp.quicksum(b[r, d] for d in ok_backup[r]) == 1)               # (2)
         for d in ok_backup[r]:
             m.addConstr(p[r, d] + b[r, d] <= 1)                                    # (3)
-        for f in D:
+        for f in linked[r]:
             for d in ok_backup[r]:
                 if d != f:
                     m.addConstr(w[r, f, d] >= b[r, d] + p[r, f] - 1)               # (5)
     for d in D:
-        m.addConstr(gp.quicksum(dem[r] * p[r, d] for r in R) <= cap_all[d] + o[None, d])      # (6)
+        m.addConstr(gp.quicksum(dem[r] * p[r, d] for r in R if (r, d) in p) <= cap_all[d] + o[None, d])      # (6)
     for f in D:
         for d in D:
             if d != f:
-                m.addConstr(gp.quicksum(dem[r] * p[r, d] for r in R)
+                m.addConstr(gp.quicksum(dem[r] * p[r, d] for r in R if (r, d) in p)
                             + gp.quicksum(dem[r] * w[r, f, d] for r in R if (r, f, d) in w)
                             <= cap_all[d] + o[f, d])                               # (7)
     optimize(m, "M4 resilience")
 
-    prim = {r: next(d for d in D if p[r, d].X > 0.5) for r in R}
+    prim = {r: next(d for d in linked[r] if p[r, d].X > 0.5) for r in R}
     back = {r: next(d for d in ok_backup[r] if b[r, d].X > 0.5) for r in R}
     assign = pd.DataFrame([dict(region_id=r, primary=prim[r], backup=back[r], peak_demand=round(dem[r], 3),
                                 latency_primary_ms=lat[(r, prim[r])], latency_backup_ms=lat[(r, back[r])])

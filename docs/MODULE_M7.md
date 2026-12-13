@@ -1,3 +1,5 @@
+> Version 2: purchase prices, global investment budget, green contract and renewable quota were added. The up to date model is in the docstring of `models/m7_storage.py`.
+
 # Module M7: battery storage (PLM)
 
 Seventh module of the project (M1-M3 chain, M4-M6 in `docs/NEW_MODULES.md`).

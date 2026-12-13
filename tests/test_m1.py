@@ -32,7 +32,8 @@ except ImportError:
     from tests import gp_shim
     gp_shim.install()
 
-from core.generator import generate                                                      # noqa: E402
+from core.generator import generate
+from core.zones import zone_allowed                                                      # noqa: E402
 from core.pipeline import Params, run_chain                                              # noqa: E402
 from models.common import InfeasibleError                                                # noqa: E402
 from models.m1_placement import budget_curve, m1_inputs, min_feasible_budget, solve_m1   # noqa: E402
@@ -147,7 +148,7 @@ def test_every_constraint_on_generated_data(gen):
         assert len(ss) == len(set(ss)) == svc.at[a, "replicas"]                                   # (1)
         assert set(ss) <= used                                                                     # (9)
         for s in ss:
-            assert zone[srv.at[s, "dc_id"]] in svc.at[a, "allowed_zones"].split("|")              # (6)
+            assert zone_allowed(svc.at[a, "allowed_zones"], zone[srv.at[s, "dc_id"]])             # (6)
         if svc.at[a, "critical"] == 1:
             assert len({srv.at[s, "dc_id"] for s in ss}) >= min(2, svc.at[a, "replicas"])          # (5)
         assert r["dcs"][a] == sorted({srv.at[s, "dc_id"] for s in ss})                           # (4)+(4b)

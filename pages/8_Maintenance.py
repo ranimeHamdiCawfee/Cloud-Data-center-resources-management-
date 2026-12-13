@@ -3,6 +3,7 @@ import pandas as pd
 import streamlit as st
 
 from models.common import InfeasibleError
+from core.pipeline import check_maintenance
 from models.m5_maintenance import solve_m5
 from ui_style import download_table, line
 from ui_common import run_models, setup_page
@@ -87,5 +88,25 @@ with left:
 with right:
     st.subheader("Capacity margin per period")
     st.dataframe(margin, hide_index=True)
+st.subheader("Effect on activation and routing (M2 and M3)")
+st.caption("Solves the day again with these servers unavailable and compares it with the same day without "
+           "maintenance.")
+if st.button("Check the effect"):
+    try:
+        with st.spinner("Solving M2 and M3 twice..."):
+            st.session_state.m5_check = (id(r5), check_maintenance(st.session_state.data,
+                                                                   st.session_state.params, result, cal))
+    except InfeasibleError as e:
+        st.error(str(e))
+checked = st.session_state.get("m5_check")
+if checked and checked[0] == id(r5):
+    out = checked[1]
+    st.write(f"{len(out['clashes'])} server-period(s) where M2 wanted a server ON that is in maintenance.")
+    st.dataframe(pd.DataFrame([out["normal"], out["maintenance"]],
+                              index=["Without maintenance", "With maintenance"]))
+    if out["maintenance"]["unserved_pct"] > out["normal"]["unserved_pct"] + 1e-3:
+        st.warning("This calendar leaves more demand unserved. Try another safety factor or duration.")
+    else:
+        st.success("The calendar does not increase the unserved demand.")
 download_table(cal, "maintenance_calendar.csv")
 st.caption(f"Solver: {r5['n_vars']} variables, {r5['n_constrs']} constraints.")

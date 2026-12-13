@@ -18,6 +18,7 @@ import pandas as pd
 import pytest
 
 from core.generator import generate
+from core.zones import zone_allowed
 from core.pipeline import Params, run_chain
 from core.scenarios import apply
 from models.common import InfeasibleError
@@ -168,15 +169,23 @@ def test_m6_sample_no_change_and_dc_down():
     assert (r["moves"].from_dc.isin(["SFX"]).sum() == sum(dc_of[s] == "SFX" for ss in old.values() for s in ss))
     for a, ss in r["placement"].items():                                      # replication and residency kept
         assert len(ss) == int(data["services"].set_index("service_id").replicas[a])
-    assert set(dc_of[s] for s in r["placement"]["S04"]) <= {"TUN", "SOU"}     # banking: zone N only
+    zone = data["datacenters"].set_index("dc_id").zone
+    allowed = data["services"].set_index("service_id").allowed_zones["S04"]
+    assert all(zone_allowed(allowed, zone[dc_of[s]]) for s in r["placement"]["S04"])   # residency kept
 
 
 def test_m6_tradeoff_more_expensive_moves_means_fewer_moves():
+    """Exchange argument: when the price per GB rises, the optimum never moves MORE gigabytes (the number of
+    replicas can go either way: two small replicas may be cheaper to move than one big one) and never costs less.
+    Solved to the true optimum (mip_gap = 0): with a 1 % gap, ties are broken at random."""
     data, params, res = sample()
     d, p = apply(data, params, {"demand_mult": 1.2})
-    t = migration_tradeoff(d, res["m1"]["placement"], p, per_gb_values=(0.0, 50.0))
-    assert t.replicas_moved.iloc[1] <= t.replicas_moved.iloc[0]
-    assert t.total_cost.iloc[1] >= t.total_cost.iloc[0] - 1e-6
+    p.mip_gap = 0.0
+    ram = data["services"].set_index("service_id").ram_gb
+    cheap, dear = (solve_m6(d, res["m1"]["placement"], p, mig_per_gb=v) for v in (0.0, 50.0))
+    gb = lambda r: float(r["moves"].service_id.map(ram).sum())
+    assert gb(dear) <= gb(cheap) + 1e-9
+    assert dear["kpis"]["total_cost"] >= cheap["kpis"]["total_cost"] - 1e-6
 
 
 if __name__ == "__main__":

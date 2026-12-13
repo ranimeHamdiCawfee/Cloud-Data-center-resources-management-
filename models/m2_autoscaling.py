@@ -70,7 +70,7 @@ def _col(servers, s, name, default):
 
 # ---------------------------------------------------------------- the model
 def solve_m2(servers, services, dcs, placement, demand_at, energy, n_periods, dt, params,
-             forbidden=(), demand_mult=1.0, cyclic=None, formulation=None, relax=False):
+             forbidden=(), demand_mult=1.0, cyclic=None, formulation=None, relax=False, unavailable=()):
     """demand_at[(a, t)]: total demand (vCPU) of service a in period t (missing key = 0).
     placement: {a: [servers]} from M1. servers / services: DataFrames indexed by id.
     cyclic: the day repeats (state before t=0 = state at T-1) instead of starting from `initial_on`.
@@ -129,8 +129,13 @@ def solve_m2(servers, services, dcs, placement, demand_at, energy, n_periods, dt
         m_a = min(int(services.at[a, "min_active"]), len(P[a]))
         for t in T:
             m.addConstr(gp.quicksum(l[a, s, t] for s in P[a]) + h[a, t] == d_at[(a, t)], name=f"dem_{a}_{t}")
-            if m_a > 0:
-                m.addConstr(gp.quicksum(u[s, t] for s in P[a]) >= m_a, name=f"avail_{a}_{t}")
+            free = sum(1 for s in P[a] if (s, t) not in unavailable)     # maintenance lowers what can be ON
+            if min(m_a, free) > 0:
+                m.addConstr(gp.quicksum(u[s, t] for s in P[a]) >= min(m_a, free), name=f"avail_{a}_{t}")
+
+    for (s, t) in unavailable:
+        if (s, t) in u:
+            m.addConstr(u[s, t] == 0, name=f"maint_{s}_{t}")
 
     for s in S:
         u0 = int(servers.at[s, "initial_on"])

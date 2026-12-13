@@ -8,6 +8,8 @@ import json
 import os
 import pandas as pd
 
+from core.zones import is_unrestricted, parse_zones, zone_allowed
+
 TABLES = ["datacenters", "servers", "services", "conflicts", "regions", "demand", "links", "energy", "meta"]
 OPTIONAL = {"conflicts"}
 REQUIRED = {
@@ -18,7 +20,7 @@ REQUIRED = {
                  "max_latency_ms", "allowed_zones", "base_demand", "profile", "bw_gbps_per_vcpu",
                  "licence_cost"],
     "conflicts": ["service_a", "service_b"],
-    "regions": ["region_id", "governorate", "lat", "lon"],
+    "regions": ["region_id", "region_name", "lat", "lon"],     # "weight" (share of traffic) is optional
     "demand": ["service_id", "region_id", "period", "demand"],
     "links": ["region_id", "dc_id", "latency_ms", "bandwidth_gbps"],
     "energy": ["period", "grid_price", "green_price", "diesel_price", "solar_profile", "co2_grid"],
@@ -53,6 +55,21 @@ UNIQUE = {
 GUROBI_WARN_VARS = 1500   # rough M2 lower bound (u and v) before we warn about the restricted license
 
 
+# --------------------------------------------------------------------------- legacy names
+LEGACY_COLUMNS = {"regions": {"governorate": "region_name"}}     # old datasets built for Tunisia only
+
+
+def normalize(data):
+    """Rename legacy column names (e.g. regions.governorate -> region_name). Returns a new dict."""
+    out = dict(data)
+    for t, ren in LEGACY_COLUMNS.items():
+        if t in out:
+            cols = {o: n for o, n in ren.items() if o in out[t].columns and n not in out[t].columns}
+            if cols:
+                out[t] = out[t].rename(columns=cols)
+    return out
+
+
 # --------------------------------------------------------------------------- saving
 def save_dir(data, path):
     os.makedirs(path, exist_ok=True)
@@ -82,18 +99,18 @@ def save_json(data, path):
 
 # --------------------------------------------------------------------------- loading
 def load_dir(path):
-    return {k: pd.read_csv(os.path.join(path, f"{k}.csv")) for k in TABLES
-            if os.path.exists(os.path.join(path, f"{k}.csv"))}
+    return normalize({k: pd.read_csv(os.path.join(path, f"{k}.csv")) for k in TABLES
+                      if os.path.exists(os.path.join(path, f"{k}.csv"))})
 
 
 def _from_sheets(sheets):
-    return {k: v for k, v in sheets.items() if k in TABLES}
+    return normalize({k: v for k, v in sheets.items() if k in TABLES})
 
 
 def _from_raw(raw):
     if not isinstance(raw, dict):
         raise ValueError("JSON must be an object like {\"servers\": [...], \"demand\": [...]}")
-    return {k: pd.DataFrame(v) for k, v in raw.items() if k in TABLES}
+    return normalize({k: pd.DataFrame(v) for k, v in raw.items() if k in TABLES})
 
 
 def load_excel(path):
@@ -159,13 +176,14 @@ def load_files(files):
     if not data:
         raise ValueError(f"No known tables found. CSV files must be named like: "
                          f"{', '.join(t + '.csv' for t in TABLES)}")
-    return data, ignored
+    return normalize(data), ignored
 
 
 # --------------------------------------------------------------------------- validation
-def diagnose(data):
+def diagnose(data, rho=0.85):
     """Return (errors, warnings), two lists of readable messages. Shown in the UI."""
     errs, warns = [], []
+    data = normalize(data)
 
     # 1. structure
     for t, cols in REQUIRED.items():
@@ -257,20 +275,22 @@ def diagnose(data):
         errs.append(f"demand/energy periods must be exactly 0..{n-1}")
     pairs = set(zip(data["links"].region_id, data["links"].dc_id))
     need = {(r, d) for r in data["regions"].region_id for d in dcs.dc_id}
-    if not need <= pairs:
-        errs.append(f"links must cover every (region, data center) pair ({len(need - pairs)} missing)")
+    cut_off = sorted(set(data["regions"].region_id) - {r for r, _ in pairs})
+    if cut_off:
+        errs.append(f"links: region(s) {cut_off} have no link to any data center")
 
-    # 7. placement feasibility (zones, replicas, geo-redundancy)
+    # 7. placement feasibility (residency zones, replicas, geo-redundancy)
     dc_zone = dict(zip(dcs.dc_id, dcs.zone))
-    srv_zone = srv.dc_id.map(dc_zone)
     zones = set(dc_zone.values())
     for _, s in svc.iterrows():
-        allowed = {z.strip() for z in str(s.allowed_zones).split("|") if z.strip()}
-        unknown = allowed - zones
-        if unknown:
-            errs.append(f"Service {s.service_id}: allowed_zones {sorted(unknown)} match no data center zone")
-        ok_srv = int(srv_zone.isin(allowed).sum())
-        ok_dc = len({d for d, z in dc_zone.items() if z in allowed})
+        allowed = parse_zones(s.allowed_zones)
+        unknown = {z for z in allowed - zones if z.lower() not in ("*", "any", "all")}
+        if unknown and not is_unrestricted(s.allowed_zones):
+            errs.append(f"Service {s.service_id}: allowed_zones {sorted(unknown)} match no data center zone "
+                        f"(zones in use: {sorted(zones)}; use * for no restriction)")
+        ok_dcs = {d for d, z in dc_zone.items() if zone_allowed(s.allowed_zones, z)}
+        ok_srv = int(srv.dc_id.isin(ok_dcs).sum())
+        ok_dc = len(ok_dcs)
         if ok_srv < s.replicas:
             errs.append(f"Service {s.service_id}: needs {int(s.replicas)} replicas but only {ok_srv} "
                         f"server(s) are in its allowed zones")
@@ -282,10 +302,13 @@ def diagnose(data):
 
     # 8. warnings (data is usable but may cause trouble)
     peak = data["demand"].groupby("period").demand.sum().max()
-    usable = 0.85 * srv.cpu.sum()
+    usable = rho * srv.cpu.sum()
     if peak > usable:
-        warns.append(f"Peak demand ({peak:.0f} vCPU) exceeds usable capacity ({usable:.0f} vCPU at 85 % "
+        warns.append(f"Peak demand ({peak:.0f} vCPU) exceeds usable capacity ({usable:.0f} vCPU at {100 * rho:.0f} % "
                      f"utilization): expect unserved demand.")
+    if need - pairs:
+        warns.append(f"Incomplete network: {len(need - pairs)} (region, data center) pair(s) have no link; "
+                     f"no traffic can use them.")
     empty_dcs = sorted(set(dcs.dc_id) - set(srv.dc_id))
     if empty_dcs:
         warns.append(f"Data center(s) without servers: {empty_dcs}")

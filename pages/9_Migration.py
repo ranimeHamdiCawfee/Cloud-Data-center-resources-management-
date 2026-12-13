@@ -49,7 +49,7 @@ c = st.columns(2)
 fixed = c[0].number_input("Fixed cost of one migration", 0.0, 50.0, 0.5)
 per_gb = c[1].number_input("Cost per GB of memory moved", 0.0, 10.0, 0.1, 0.05)
 
-changed, p = apply(data, params, sc, result["m1"]["capex"])
+changed, p = apply(data, params, sc, result["m1"]["capex"], result["m1"]["used"])
 if st.button("Solve M6"):
     try:
         with st.spinner("Solving M6..."):

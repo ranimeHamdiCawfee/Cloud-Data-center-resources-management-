@@ -1,6 +1,8 @@
 # Cloud / Data Center Resource Management (RO project, Python + Gurobi)
 
-Decision-support suite for a cloud provider with several data centers (Tunis, Sousse, Sfax, Gabes).
+Decision-support suite for a cloud provider with several data centers, anywhere in the world.
+It ships with six region profiles (Tunisia, France, Germany, Morocco, United States, multi-country Europe) and lets you
+describe your own area; the original sample is the Tunisian one (Tunis, Sousse, Sfax, Gabes).
 Seven optimisation modules share one dataset and are used from one Streamlit application.
 
 | Module | Type | File | Question |
@@ -37,17 +39,26 @@ M1 placement --> M2 autoscaling --> M3 routing and energy
 - Scenarios (`core/scenarios.py`) change the data or the parameters and re-run the chain. M6 turns any scenario
   into a migration plan.
 
+## Version 2
+- **Investment budget** (Placement page): money to buy servers (M1, M6), then batteries (M7). Server price = optional
+  `servers.purchase_price`, else `fixed_cost x 1825 days` (assumption); `owned = 1` means already paid.
+- **M7** uses purchase prices and the same sources and renewable quota as M3; the no-battery reference is optimised.
+- **M5 check**: the Maintenance page re-runs M2 and M3 with the maintained servers unavailable.
+- The network may be incomplete; the data tables can be edited on the Data page.
+- Tests of these changes: `tests/test_improvements.py`.
+
 ## Application (Streamlit)
 ```
 streamlit run app.py
 ```
 Open the address shown in the terminal (usually http://localhost:8501). Start with the **Data** page
-(load the sample dataset or your own files), then click **Run the models** on the home page.
+(choose a region or load your own files), then click **Run the models** on the home page.
+The **Light mode / Dark mode** button at the top of the sidebar switches the look of the whole app.
 
 | Page | What it shows |
 |---|---|
-| app (home) | Load the sample dataset, run the three models, main KPIs |
-| 1 Data | Load CSV / Excel / JSON, validation messages, tables, map of data centers and regions |
+| app (home) | Choose the region, run the three models, main KPIs |
+| 1 Data | Choose a region or build a custom area, load CSV / Excel / JSON, validation messages, tables, map |
 | 2 Placement (M1) | Parameters, KPIs, map, service x server matrix, budget analysis |
 | 3 Autoscaling (M2) | ON/OFF schedule of the servers, load and cost per period |
 | 4 Routing Energy (M3) | Traffic flows, latency, energy mix, CO2 |
@@ -94,10 +105,23 @@ Tables: `datacenters`, `servers`, `services`, `conflicts`, `regions`, `demand`, 
 `core/generator.py` creates seeded sample data (`size="small"`: 12 periods of 2 h, `"medium"`: 24 hourly periods).
 Demand is in vCPU-equivalents. The sample dataset is in `data/sample/`.
 
+### Regions and data residency (no more North / South)
+`core/regions.py` holds the region profiles: data center sites, demand regions (with a traffic weight), the carbon
+intensity of the local grid. `generate(seed, size, region="france")` builds a complete dataset for any of them, and
+`regions.custom_profile(sites, demand_regions)` builds one from two plain tables (this is what the **Custom area**
+form of the Data page does). The number of regions, data centers and countries is not fixed anywhere.
+
+Residency is a free **zone** label on each data center (a country code, a legal area...) and a list of allowed zones
+on each service (`allowed_zones`, separated by `|`; `*` or empty = no restriction), see `core/zones.py`.
+With `residency="preset"` the regulated service (Banking-API) stays in the profile's regulated zones (for example
+`FR|DE` in the Europe profile); with `residency="none"` nothing is restricted. Older datasets using `N|S` zones or a
+`governorate` column still load (the column is renamed to `region_name` on load).
+
 ## Scenarios (`data/scenarios.json`)
 Keys: `demand_mult`, `demand_window` (first and last period), `grid_price_mult`, `disable_dcs`,
 `failure_rate` + `seed`, `capex_budget_mult`, `renewable_share`, `replan` (false = keep the base placement).
-Predefined scenarios: traffic peak, Sfax outage (fixed placement and re-planned), energy price shock,
+Predefined scenarios: traffic peak, outage of the largest data center (`"@largest"`, fixed placement and re-planned;
+works on any region), energy price shock,
 demand growth, green policy, server failures. The Scenarios page also builds your own scenario from a form.
 An infeasible scenario is shown as an error row, not as a crash.
 
@@ -113,7 +137,7 @@ replicas only fit on the big servers. Add servers to `data/sample/servers.csv` t
 | M3 | about 770 per period | |
 | M4 | 496 | 448 |
 | M5 | 89 | 200 |
-| M6 | about 325 (Sfax down) | |
+| M6 | about 325 (largest DC down) | |
 | M7 | 222 | 189 |
 
 All of them are below the restricted license limit. Medium dataset: M2 has 1224 variables and 1152 constraints.

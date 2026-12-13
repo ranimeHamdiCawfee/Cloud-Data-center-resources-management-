@@ -6,7 +6,7 @@ from models.m7_storage import solve_m7, storage_tradeoff
 from ui_style import download_table, line
 from ui_common import run_models, setup_page
 
-BATTERY_COLORS = {"Consumption": "#1b2430", "Solar": "#f59f00", "Grid": "#868e96", "Charge": "#1f6feb",
+BATTERY_COLORS = {"Consumption": "#1b2430", "Solar": "#f59f00", "Grid": "#868e96", "Green contract": "#12b886", "Charge": "#1f6feb",
                   "Discharge": "#2f9e44"}
 
 setup_page("Battery storage")
@@ -28,25 +28,32 @@ data, params, result = st.session_state.data, st.session_state.params, st.sessio
 
 with st.expander("M7 parameters", expanded=True):
     c = st.columns(4)
-    eta = c[0].slider("Efficiency of one charge or discharge", 0.80, 1.00, 0.92, 0.01)
-    price = c[1].number_input("Battery price per kWh and per day", 0.0, 1.0, 0.07, 0.01,
-                              help="Purchase price divided by the lifetime in days.")
-    e_max = c[2].number_input("Largest battery per data center (kWh)", 1.0, 200.0, 30.0)
-    budget = c[3].number_input("Total storage budget (kWh, 0 = no limit)", 0.0, 1000.0, 0.0)
-kw = dict(eta=eta, cost_per_kwh_day=price, e_max=e_max)
+    price = c[0].number_input("Purchase price per kWh", 0.0, 100000.0, 255.5, 10.0)
+    install = c[1].number_input("Installation price per data center", 0.0, 1e7, 1825.0, 100.0)
+    years = c[2].number_input("Battery lifetime (years)", 1.0, 30.0, 10.0, 1.0)
+    eta = c[3].slider("Efficiency of one charge or discharge", 0.80, 1.00, 0.92, 0.01)
+    c = st.columns(3)
+    e_max = c[0].number_input("Largest battery per data center (kWh)", 1.0, 100000.0, 30.0)
+    budget = c[1].number_input("Capacity limit (kWh, 0 = none)", 0.0, 1e6, 0.0)
+    c_rate = c[2].slider("Max power / capacity", 0.1, 2.0, 0.5, 0.1)
+    st.caption("Daily cost = purchase price / lifetime in days. The money limit is the global investment "
+               "budget set on the Placement page: batteries get what the servers did not spend.")
+kw = dict(eta=eta, c_rate=c_rate, price_per_kwh=price, install_price=install, lifetime_days=365.0 * years,
+          e_max=e_max)
 budget = budget if budget > 0 else None
+m7_key = (id(result), tuple(kw.values()), budget, params.invest_budget)     # hide outdated results
 
 if st.button("Solve M7"):
     try:
         with st.spinner("Solving M7..."):
             st.session_state.m7 = solve_m7(data, result, params, budget_kwh=budget, **kw)
-            st.session_state.m7_for = id(result)
+            st.session_state.m7_for = m7_key
     except InfeasibleError as e:
         st.session_state.m7 = None
         st.error(str(e))
 
 r7 = st.session_state.get("m7")
-if r7 is None or st.session_state.get("m7_for") != id(result):
+if r7 is None or st.session_state.get("m7_for") != m7_key:
     st.info("Click **Solve M7** to compute the storage plan.")
     st.stop()
 
@@ -61,8 +68,14 @@ c = st.columns(3)
 c[0].metric("CO2 without battery (kg)", k["co2_before_kg"])
 c[1].metric("CO2 with battery (kg)", k["co2_after_kg"])
 c[2].metric("Solar energy used (kWh)", k["solar_used_after_kwh"], delta=k["solar_used_after_kwh"] - k["solar_used_before_kwh"])
+c = st.columns(3)
+c[0].metric("Investment (purchase)", f"{k['investment']:,.0f}")
+c[1].metric("Payback (years)", "-" if k["payback_days"] is None else f"{k['payback_days'] / 365:.1f}")
+c[2].metric("Budget left", "no limit" if k["budget_left"] is None else f"{k['budget_left']:,.0f}")
+if k["quota_shortfall_after_kwh"] > 0:
+    st.warning(f"Renewable quota missed by {k['quota_shortfall_after_kwh']} kWh.")
 if k["installed_dcs"] == 0:
-    st.info("With these prices no battery pays off. Try a lower battery price.")
+    st.info("No battery is recommended: it does not pay off at these prices, or the budget left is too small.")
 
 sizing, sched = r7["sizing"], r7["schedule"]
 st.subheader("Battery of each data center")
@@ -74,8 +87,8 @@ one = sched[sched.dc_id == dc].set_index("period")
 left, right = st.columns(2)
 with left:
     st.markdown("**Power (kW)**: consumption, solar, grid, battery")
-    line(one[["load_kw", "solar_kw", "grid_kw", "charge_kw", "discharge_kw"]].rename(columns={
-        "load_kw": "Consumption", "solar_kw": "Solar", "grid_kw": "Grid", "charge_kw": "Charge",
+    line(one[["load_kw", "solar_kw", "grid_kw", "green_kw", "charge_kw", "discharge_kw"]].rename(columns={
+        "load_kw": "Consumption", "solar_kw": "Solar", "grid_kw": "Grid", "green_kw": "Green contract", "charge_kw": "Charge",
         "discharge_kw": "Discharge"}), None, "Period", "kW", colors=BATTERY_COLORS)
 with right:
     st.markdown("**Energy stored (kWh) and grid price**")
@@ -86,9 +99,9 @@ st.subheader("How much storage is worth buying?")
 st.caption("Saving for several total storage budgets: the first kWh save the most.")
 if st.button("Compare several budgets"):
     st.session_state.m7_tradeoff = storage_tradeoff(data, result, params, **kw)
-    st.session_state.m7_tradeoff_for = id(result)
+    st.session_state.m7_tradeoff_for = m7_key
 t = st.session_state.get("m7_tradeoff")
-if t is not None and st.session_state.get("m7_tradeoff_for") == id(result):
+if t is not None and st.session_state.get("m7_tradeoff_for") == m7_key:
     st.dataframe(t, hide_index=True)
     line(t.set_index("budget_kwh")[["saving"]].rename(columns={"saving": "Saving"}), None, "Total storage budget (kWh)", "Saving")
 download_table(sched, "storage_schedule.csv")

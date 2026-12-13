@@ -2,6 +2,7 @@
 
     python run_demo.py                      # small synthetic dataset, base + scenarios
     python run_demo.py --data data/sample   # load CSV files from a folder
+    python run_demo.py --region france      # any profile of core/regions.py (tunisia, france, germany, morocco, usa, europe)
 """
 import argparse
 import os
@@ -19,6 +20,9 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--data", help="folder with CSV tables (default: generate)")
 ap.add_argument("--size", default="small", choices=["small", "medium"])
 ap.add_argument("--seed", type=int, default=7)
+ap.add_argument("--region", default="tunisia", help="region profile to generate (see core/regions.py)")
+ap.add_argument("--residency", default="preset", choices=["preset", "none"],
+                help="preset: regulated services stay in the profile's zones; none: no restriction")
 ap.add_argument("--out", default="outputs")
 ap.add_argument("--no-scenarios", action="store_true")
 args = ap.parse_args()
@@ -26,8 +30,9 @@ args = ap.parse_args()
 if args.data:
     data = load_dir(args.data)
 else:
-    data = generate(args.seed, args.size)
-    save_dir(data, "data/sample")
+    data = generate(args.seed, args.size, region=args.region, residency=args.residency)
+    if args.region == "tunisia" and args.residency == "preset":
+        save_dir(data, "data/sample")           # the committed sample dataset is the Tunisian one
 errs = validate(data)
 if errs:
     sys.exit("Data problems:\n - " + "\n - ".join(errs))

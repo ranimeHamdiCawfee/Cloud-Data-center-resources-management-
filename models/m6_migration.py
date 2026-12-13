@@ -25,6 +25,8 @@ It does not change M1, M2 or M3.
 """
 import gurobipy as gp
 from gurobipy import GRB
+from core.investment import investment_of, purchase_prices
+from core.zones import zone_allowed
 from .common import new_model, optimize, InfeasibleError
 
 
@@ -50,7 +52,7 @@ def solve_m6(data, old_placement, params, mig_fixed=0.5, mig_per_gb=0.1):
     x0 = {(a, s) for a, ss in old_placement.items() for s in ss}
 
     def allowed(a, s):
-        return zone[dc_of[s]] in str(services.at[a, "allowed_zones"]).split("|")
+        return zone_allowed(services.at[a, "allowed_zones"], zone[dc_of[s]])
 
     m = new_model("M6_migration", params)
     x = {(a, s): m.addVar(vtype=GRB.BINARY, name=f"x_{a}_{s}") for a in A for s in S if allowed(a, s)}
@@ -85,6 +87,10 @@ def solve_m6(data, old_placement, params, mig_fixed=0.5, mig_per_gb=0.1):
                     m.addConstr(x[c.service_a, s] + x[c.service_b, s] <= 1)                    # (7)
     for (a, s) in y:
         m.addConstr(y[a, s] >= x[a, s])                                                        # (8)
+    if params.invest_budget is not None:           # (9) what M1 spent is committed; only the rest is free
+        price = purchase_prices(servers, params.server_lifetime_days)
+        left = params.invest_budget - investment_of(servers, U0, params.server_lifetime_days)
+        m.addConstr(gp.quicksum(price[s] * z[s] for s in S if s not in U0) <= max(left, 0.0))
     optimize(m, "M6 migration")
 
     new = {a: [s for s in S if (a, s) in x and x[a, s].X > 0.5] for a in A}

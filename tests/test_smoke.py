@@ -14,6 +14,7 @@ except ImportError:
 
 from core.data_loader import validate
 from core.generator import generate
+from core.zones import zone_allowed
 from core.pipeline import Params, run_chain
 
 
@@ -31,8 +32,10 @@ def test_chain_base_case():
     # geo-redundancy of critical services
     crit = set(data["services"][data["services"].critical == 1].service_id)
     assert all(g.dc_id.nunique() >= 2 for a, g in pl.groupby("service_id") if a in crit)
-    # banking data residency: zone N only
-    assert set(pl[pl.service_id == "S04"].dc_id) <= {"TUN", "SOU"}
+    # data residency: every replica sits in a zone its service allows (Tunisia sample: no restriction)
+    zone = data["datacenters"].set_index("dc_id").zone
+    svc = data["services"].set_index("service_id")
+    assert all(zone_allowed(svc.at[r.service_id, "allowed_zones"], zone[r.dc_id]) for r in pl.itertuples())
     # min availability respected at every period
     sched = tb["schedule"].merge(pl, on="server_id")
     mins = data["services"].set_index("service_id").min_active

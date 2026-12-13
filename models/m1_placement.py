@@ -1,7 +1,7 @@
 """Module 1 - service placement and server selection (PLNE). Owner: Person 1.
 
 Sets      A services, C subset of A critical services, D data centers, S servers (minus failed / disabled ones),
-          S_d servers of DC d, E conflicting service pairs, X = {(a,s): zone(dc(s)) allowed for a}.
+          S_d servers of DC d, E conflicting service pairs, X = {(a,s): zone(dc(s)) allowed for a; a service with no zone restriction ("*") is allowed everywhere}.
 Params    q_a  reserved vCPU of one replica of a  (= max(cpu_a, headroom * peak_a / r_a), computed in the pipeline)
           m_a  RAM of one replica;  K_s^cpu, K_s^ram server capacities;  rho max utilisation
           F_s  amortised fixed cost of server s;  c_{a,s} = licence_a + lat_weight * avglat(a, dc(s))
@@ -21,6 +21,7 @@ s.t. (1) sum_s x_{a,s} = r_a                              for all a        repli
      (7) x_{a,s} + x_{b,s} <= 1                           for (a,b) in E, s  anti-affinity
      (8) sum_s F_s z_s <= B                               (if B given)     capex budget
      (9) x_{a,s} <= z_s                                   for all (a,s)    a replica only on a used server
+     (10) sum_s P_s z_s <= I (if I given)                  purchase budget (P_s = 0 for owned servers)
                                                           (also tightens the LP relaxation)
 
 min_feasible_budget() solves the same constraints (1)-(7),(9) with objective min sum_s F_s z_s: its optimum B* is
@@ -32,6 +33,9 @@ import numpy as np
 import gurobipy as gp
 from gurobipy import GRB
 
+from core.investment import investment_of, purchase_prices
+from core.latency import average_latency
+from core.zones import zone_allowed
 from .common import new_model, optimize, InfeasibleError
 
 
@@ -45,7 +49,7 @@ def _build(servers, services, dcs, conflicts, avg_lat, params, forbidden=(), cap
     D = list(dcs.dc_id)
 
     def allowed(a, s):
-        return zone[dc_of[s]] in str(services.at[a, "allowed_zones"]).split("|")
+        return zone_allowed(services.at[a, "allowed_zones"], zone[dc_of[s]])
 
     m = new_model("M1_placement", params)
     x = {(a, s): m.addVar(vtype=GRB.BINARY, name=f"x_{a}_{s}") for a in A for s in S if allowed(a, s)}   # (6)
@@ -83,13 +87,16 @@ def _build(servers, services, dcs, conflicts, avg_lat, params, forbidden=(), cap
                     <= params.rho * servers.at[s, "cpu"] * z[s], name=f"cpu_{s}")                     # (2)
         m.addConstr(gp.quicksum(services.at[a, "ram_gb"] * x[a, s] for a in here)
                     <= servers.at[s, "ram_gb"] * z[s], name=f"ram_{s}")                               # (3)
-        for (a, b) in pairs:
+        for (a, b) in sorted(pairs):          # sorted: same model, same plan, at every launch
             if a != b and (a, s) in x and (b, s) in x:
                 m.addConstr(x[a, s] + x[b, s] <= 1, name=f"anti_{a}_{b}_{s}")                         # (7)
 
     B = params.capex_budget if budget == "params" else budget
     if B is not None:
         m.addConstr(capex <= B, name="budget")                                                        # (8)
+    if budget == "params" and params.invest_budget is not None:                                       # (10)
+        price = purchase_prices(servers, params.server_lifetime_days)
+        m.addConstr(gp.quicksum(price[s] * z[s] for s in S) <= params.invest_budget, name="investment")
     return m, x, z, w, S, A, dc_of
 
 
@@ -99,11 +106,21 @@ def solve_m1(servers, services, dcs, conflicts, avg_lat, params, forbidden=()):
     Returns dict(placement={a: [s,...]}, used=[s,...], capex, objective,
                  dcs={a: [d,...]}, placement_cost, status, mip_gap, n_vars, n_constrs)."""
     m, x, z, w, S, A, dc_of = _build(servers, services, dcs, conflicts, avg_lat, params, forbidden)
-    optimize(m, "M1 placement")
+    try:
+        optimize(m, "M1 placement")
+    except InfeasibleError as e:
+        if params.invest_budget is None:
+            raise
+        need = min_investment(servers, services, dcs, conflicts, params, forbidden)
+        if need <= params.invest_budget:
+            raise
+        raise InfeasibleError(f"M1 placement: the investment budget {params.invest_budget:,.0f} is too small. "
+                              f"At least {need:,.0f} is needed to buy servers for all replicas.") from e
     placement = {a: [s for s in S if (a, s) in x and x[a, s].X > 0.5] for a in A}
     used = [s for s in S if z[s].X > 0.5]
     capex = float(sum(servers.at[s, "fixed_cost"] for s in used))
     return dict(placement=placement, used=used, capex=capex, objective=m.ObjVal,
+                investment=investment_of(servers, used, params.server_lifetime_days),
                 dcs={a: sorted({dc_of[s] for s in placement[a]}) for a in A},
                 placement_cost=m.ObjVal - capex,
                 status="optimal" if m.Status == GRB.OPTIMAL else f"status {m.Status}",
@@ -121,6 +138,17 @@ def min_feasible_budget(servers, services, dcs, conflicts, params, forbidden=())
     return float(round(m.ObjVal, 6))
 
 
+def min_investment(servers, services, dcs, conflicts, params, forbidden=()):
+    """Smallest purchase budget for which M1 is feasible."""
+    m, x, z, w, S, A, dc_of = _build(servers, services, dcs, conflicts, None, params, forbidden,
+                                     capex_only=True, budget=None)
+    price = purchase_prices(servers, params.server_lifetime_days)
+    m.setObjective(gp.quicksum(price[s] * z[s] for s in S), GRB.MINIMIZE)
+    m.Params.MIPGap = 0.0
+    optimize(m, "M1 minimum investment")
+    return float(round(m.ObjVal, 2))
+
+
 def m1_inputs(data, params):
     """Prepares the M1 inputs from a dataset exactly like core.pipeline.run_chain does (cpu_reserve, avg_lat,
     forbidden servers), so M1 can be run alone (page, tests, budget analysis).
@@ -134,13 +162,7 @@ def m1_inputs(data, params):
     peak = dem.groupby(["service_id", "period"]).demand.sum().groupby("service_id").max()
     services["cpu_reserve"] = np.maximum(services.cpu, params.headroom * peak.reindex(services.index).fillna(0)
                                          / services.replicas)
-    lat = links.set_index(["region_id", "dc_id"]).latency_ms
-    avg_lat = {}
-    for a, g in dem.groupby("service_id"):
-        wgt = g.groupby("region_id").demand.sum()
-        for d in dcs.dc_id:
-            avg_lat[(a, d)] = float((wgt * lat.xs(d, level="dc_id").reindex(wgt.index)).sum()
-                                    / max(wgt.sum(), 1e-9))
+    avg_lat = average_latency(dem, links, dcs.dc_id)
     return servers, services, dcs, data["conflicts"], avg_lat, forbidden
 
 

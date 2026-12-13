@@ -1,4 +1,4 @@
-region_id,governorate,lat,lon,weight
+region_id,region_name,lat,lon,weight
 R01,Tunis,36.81,10.18,3.0
 R02,Ariana,36.86,10.19,1.5
 R03,Ben Arous,36.75,10.23,1.5

@@ -11,7 +11,9 @@ import streamlit as st
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from core import data_loader as dl            # noqa: E402
-from core.generator import generate           # noqa: E402
+from ui_common import setup_page              # noqa: E402
+from ui_edit import render_data_editor      # noqa: E402
+from ui_region import region_picker           # noqa: E402
 from viz import export                        # noqa: E402
 
 # Session keys. CONFIRM with Person 5 (check ui_common.py / app.py) that "data" is
@@ -20,21 +22,22 @@ KEY = "data"
 SRC_KEY = "data_source"
 RAW_KEY = "data_raw"      # last loaded dataset, even if it has errors (for preview)
 
-st.title("Data")
-st.caption("Load your own files or generate a sample. Nothing is hard-coded in the models.")
+setup_page("Data")
+st.caption("Choose a country or area, or load your own files. Nothing is hard-coded in the models.")
 
 
 def set_dataset(data, source):
     """Validate, keep for preview, and publish to the other pages only if there are no errors."""
-    errs, warns = dl.diagnose(data)
+    errs, warns = dl.diagnose(data, st.session_state.params.rho)
     st.session_state[RAW_KEY] = data
     st.session_state["data_errors"], st.session_state["data_warnings"] = errs, warns
     if not errs:
         st.session_state[KEY] = data
         st.session_state[SRC_KEY] = source
+        st.session_state["result"] = None       # results of the previous dataset no longer match
 
 
-left, right = st.columns(2)
+left, right = st.columns(2, gap="large")
 
 with left:
     st.subheader("Upload files")
@@ -51,13 +54,11 @@ with left:
             st.error(str(e))
 
 with right:
-    st.subheader("Generate a sample")
-    size = st.selectbox("Size", ["small", "medium"],
-                        help="small: 12 periods of 2 h (fits the restricted Gurobi license). "
-                             "medium: 24 hourly periods (academic license).")
-    seed = st.number_input("Seed", min_value=0, value=7, step=1)
-    if st.button("Generate"):
-        set_dataset(generate(seed=int(seed), size=size), f"generated: size={size}, seed={int(seed)}")
+    st.subheader("Choose a region")
+    st.write("Pick a country or area (or describe your own) and generate a matching dataset.")
+    picked = region_picker(key="data_region")
+    if picked:
+        set_dataset(*picked)
 
 # ------------------------------------------------------------------ status
 data = st.session_state.get(RAW_KEY)
@@ -88,6 +89,10 @@ if not errs:
     c[3].metric("Regions", len(data["regions"]))
     c[4].metric("Periods", int(data["meta"].periods.iloc[0]))
     st.map(data["datacenters"][["lat", "lon"]], size=12000)
+
+# ------------------------------------------------------------------ edit (only a valid dataset can be edited)
+if not errs:
+    render_data_editor()
 
 # ------------------------------------------------------------------ preview
 st.subheader("Preview")

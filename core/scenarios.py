@@ -13,7 +13,21 @@ def load_scenarios(path):
         return json.load(f)
 
 
-def apply(data, params, sc, base_capex=None):
+def resolve_dcs(data, ids, used_servers=None):
+    """Turn scenario DC ids into real ids. "@largest" = the data center with the most CPU capacity, so the
+    predefined scenarios work on any region profile (no hard-coded site names)."""
+    servers, out = data["servers"], []
+    for i in ids:
+        if str(i).lower() == "@largest":
+            # with a base plan: the site with the most CPU IN USE, so the outage really hits the plan
+            pool = servers if not used_servers else servers[servers.server_id.isin(used_servers)]
+            out.append(pool.groupby("dc_id").cpu.sum().idxmax())
+        else:
+            out.append(i)
+    return out
+
+
+def apply(data, params, sc, base_capex=None, used_servers=None):
     """Supported keys: demand_mult, demand_window [t0,t1], grid_price_mult, disable_dcs [ids],
     failure_rate + seed, capex_budget_mult (relative to base capex), renewable_share, replan (bool)."""
     d = {k: v.copy() for k, v in data.items()}
@@ -26,7 +40,7 @@ def apply(data, params, sc, base_capex=None):
         d["energy"]["grid_price"] *= sc["grid_price_mult"]
         d["energy"]["green_price"] = np.maximum(d["energy"]["green_price"], d["energy"]["grid_price"] + 0.05)
     if "disable_dcs" in sc:
-        p.disabled_dcs = tuple(sc["disable_dcs"])
+        p.disabled_dcs = tuple(resolve_dcs(d, sc["disable_dcs"], used_servers))
     if sc.get("failure_rate"):
         rng = np.random.default_rng(sc.get("seed", 1))
         ids = d["servers"].server_id.values
@@ -49,7 +63,7 @@ def run_scenarios(data, scenarios, params, verbose=True):
         name = sc["name"]
         if verbose:
             print(f"Scenario: {name}")
-        d, p = apply(data, params, sc, base["m1"]["capex"])
+        d, p = apply(data, params, sc, base["m1"]["capex"], base["m1"]["used"])
         try:
             res = run_chain(d, p, placement=None if sc.get("replan", True) else base["m1"], verbose=verbose)
             results[name] = res
