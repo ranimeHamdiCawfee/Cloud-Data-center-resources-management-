@@ -1,4 +1,4 @@
-"""Scenarios page: run predefined and custom what-if scenarios and compare them. Owner: Person 5."""
+"""Scenarios page: run predefined and custom what-if scenarios and compare them."""
 from pathlib import Path
 
 import streamlit as st

@@ -1,4 +1,4 @@
-"""Export results to Excel / CSV. Owner: Person 4.
+"""Export results to Excel / CSV.
 
 `result` can be any mix of DataFrames, dicts of DataFrames, lists of dicts and
 scalar dicts (the exact shape returned by core.pipeline.run_chain is not assumed).

@@ -2,7 +2,7 @@
 
 Decision-support suite for a cloud provider with several data centers, anywhere in the world.
 It ships with six region profiles (Tunisia, France, Germany, Morocco, United States, multi-country Europe) and lets you
-describe your own area; the original sample is the Tunisian one (Tunis, Sousse, Sfax, Gabes).
+describe your own area; the default sample is the Tunisian one (Tunis, Sousse, Sfax, Gabes).
 Seven optimisation modules share one dataset and are used from one Streamlit application.
 
 | Module | Type | File | Question |
@@ -15,7 +15,7 @@ Seven optimisation modules share one dataset and are used from one Streamlit app
 | M6 Migration | PLNE (binary) | `models/m6_migration.py` | After a change (more demand, a data center down), which replicas do we move and which servers do we buy? |
 | M7 Battery storage | PLM | `models/m7_storage.py` | Is a battery worth installing in each data center, how big, and when does it charge and discharge? |
 
-More details and the models of M4 to M7: `docs/NEW_MODULES.md` and `docs/MODULE_M7.md`.
+Full documentation: [M1–M7](docs/MODULES.md), [project report (PDF)](docs/Rapport_Cloud_Data_Center_RT3.pdf) and [editable report](docs/Rapport_Cloud_Data_Center_RT3.docx).
 
 ## How the modules are connected
 ```
@@ -39,13 +39,13 @@ M1 placement --> M2 autoscaling --> M3 routing and energy
 - Scenarios (`core/scenarios.py`) change the data or the parameters and re-run the chain. M6 turns any scenario
   into a migration plan.
 
-## Version 2
+## Investment, energy and operational checks
 - **Investment budget** (Placement page): money to buy servers (M1, M6), then batteries (M7). Server price = optional
   `servers.purchase_price`, else `fixed_cost x 1825 days` (assumption); `owned = 1` means already paid.
 - **M7** uses purchase prices and the same sources and renewable quota as M3; the no-battery reference is optimised.
 - **M5 check**: the Maintenance page re-runs M2 and M3 with the maintained servers unavailable.
 - The network may be incomplete; the data tables can be edited on the Data page.
-- Tests of these changes: `tests/test_improvements.py`.
+- Tests of these features: `tests/test_improvements.py`.
 
 ## Application (Streamlit)
 ```
@@ -57,7 +57,7 @@ The **Light mode / Dark mode** button at the top of the sidebar switches the loo
 
 | Page | What it shows |
 |---|---|
-| app (home) | Choose the region, run the three models, main KPIs |
+| app (home) | Choose the region, run the operational chain M1–M3, main KPIs |
 | 1 Data | Choose a region or build a custom area, load CSV / Excel / JSON, validation messages, tables, map |
 | 2 Placement (M1) | Parameters, KPIs, map, service x server matrix, budget analysis |
 | 3 Autoscaling (M2) | ON/OFF schedule of the servers, load and cost per period |
@@ -105,7 +105,7 @@ Tables: `datacenters`, `servers`, `services`, `conflicts`, `regions`, `demand`, 
 `core/generator.py` creates seeded sample data (`size="small"`: 12 periods of 2 h, `"medium"`: 24 hourly periods).
 Demand is in vCPU-equivalents. The sample dataset is in `data/sample/`.
 
-### Regions and data residency (no more North / South)
+### Regions and data residency
 `core/regions.py` holds the region profiles: data center sites, demand regions (with a traffic weight), the carbon
 intensity of the local grid. `generate(seed, size, region="france")` builds a complete dataset for any of them, and
 `regions.custom_profile(sites, demand_regions)` builds one from two plain tables (this is what the **Custom area**
@@ -151,15 +151,15 @@ core/                       generator, data_loader, pipeline (run_chain, KPIs), 
 viz/                        charts, maps, export
 data/                       sample dataset and scenarios.json
 tests/                      tests of every module
-docs/                       notes on the models M4 to M7
+docs/                       module documentation and project report
 run_demo.py                 command-line demo
-OWNERS.md                   who owns which file
+PROJECT_STRUCTURE.md        technical component map
 ```
 
 
 ## Team workflow
-- Owners of each file: see `OWNERS.md`. Only the owner edits a file.
-- Work on your own branch (`git checkout -b person3-m3`), open a pull request into `main`, one other member reviews.
+- Technical component map: see `PROJECT_STRUCTURE.md`. Coordinate changes with the team.
+- Work on your own branch (`git checkout -b feature/module-name`), open a pull request into `main`, one other member reviews.
 - `main` must always run: `python run_demo.py` and `python tests/test_smoke.py` before every merge.
 - Never commit `gurobi.lic` or `outputs/`.
 
@@ -175,4 +175,4 @@ OWNERS.md                   who owns which file
 - Ideas: failover paths in the network, several days in M7, demand uncertainty (stochastic or robust versions).
 
 ### Updating results
-After the initial solve, changing model inputs on the same page triggers a new solve. New datasets and base-chain runs clear dependent analyses; optional analyses must be launched again, so no old results are displayed as current. M6 records actual purchase prices (not daily amortisation); M7 uses the last successful migration scenario if present, and displays the cumulative investment.
+After the initial solve, changing model inputs on the same page triggers a new solve. New datasets and base-chain runs clear dependent analyses; M4–M7 analyses must be launched again when needed, so no old results are displayed as current. M6 records actual purchase prices (not daily amortisation); M7 uses the last successful migration scenario if present, and displays the cumulative investment.

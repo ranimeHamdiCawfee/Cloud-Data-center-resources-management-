@@ -1,4 +1,4 @@
-"""Tests for the data layer. Owner: Person 4. Run: python tests/test_data.py (or pytest)."""
+"""Tests for the data layer. Run: python tests/test_data.py (or pytest)."""
 import os
 import sys
 import tempfile

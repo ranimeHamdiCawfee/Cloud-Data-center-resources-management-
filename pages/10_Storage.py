@@ -1,4 +1,4 @@
-"""Storage page (M7): battery sizing and daily schedule. Owner: Person 5 (new module)."""
+"""Storage page (M7): battery sizing and daily schedule."""
 import streamlit as st
 
 from models.common import InfeasibleError

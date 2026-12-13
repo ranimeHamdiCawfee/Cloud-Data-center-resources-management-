@@ -1,4 +1,4 @@
-"""Dashboard page: the main numbers and charts of the last run. Owner: Person 5."""
+"""Dashboard page: the main numbers and charts of the last run."""
 import streamlit as st
 
 from ui_common import run_models, setup_page

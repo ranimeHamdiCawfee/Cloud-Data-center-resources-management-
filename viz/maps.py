@@ -1,4 +1,4 @@
-"""Folium maps. Owner: Person 6.
+"""Folium maps.
 Agree these function names with Persons 1-5 before changing them.
 `result` = the dict returned by core.pipeline.run_chain; `data` = the dataset dict.
 Both functions return a folium.Map (show it in Streamlit with streamlit_folium.st_folium).

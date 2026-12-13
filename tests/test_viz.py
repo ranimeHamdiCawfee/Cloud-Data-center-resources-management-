@@ -1,4 +1,4 @@
-"""Tests of the charts and maps (viz/charts.py, viz/maps.py). Owner: Person 6.
+"""Tests of the charts and maps (viz/charts.py, viz/maps.py).
 Run:  python -m pytest -q tests/test_viz.py      (or python tests/test_viz.py)
 Checks that every function works on a real run_chain result, shows the right numbers,
 and does not crash on edge cases (empty tables, infeasible scenarios).

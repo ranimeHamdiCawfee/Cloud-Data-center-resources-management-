@@ -1,12 +1,12 @@
-"""Tests of M2 (autoscaling: hourly on/off schedule). Owner: Khadija Ben Taleb.
+"""Tests of M2 (autoscaling: hourly on/off schedule).
 Run:  python -m pytest -q tests/test_m2.py          (or python tests/test_m2.py)
       python tests/test_m2.py --bench                 solve times + LP bounds (needs real Gurobi)
 
 Part 1: tiny instances, one rule at a time, whose optimum is computed by hand (comment above each test).
         Every tiny test runs with BOTH formulations ("tight" and "aggregated"): they must agree.
 Part 2: the rules checked on the generated datasets, after M1 -> M2 (-> M3).
-        Also run with a simple stand-in placement, so M2 is tested independently of M1: when Person 1
-        changes M1, only the placement changes, and these checks still apply to the new one.
+        Also run with a simple stand-in placement, so M2 is tested independently of M1: when
+        the M1 placement changes, these independent checks still apply.
 Part 3: is the schedule sensible? (fewer servers at night, more in the evening)
 """
 import os

@@ -1,4 +1,4 @@
-"""Shared look of the application: style, friendly labels, colors, chart and download helpers. Owner: Person 5.
+"""Shared look of the application: style, friendly labels, colors, chart and download helpers.
 
 Cyberpunk edition (soft): dark slate background with muted teal / magenta / amber accents, no glow.
 

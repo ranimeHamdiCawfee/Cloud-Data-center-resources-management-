@@ -1,11 +1,11 @@
-"""Autoscaling (M2) page. Owner: Khadija Ben Taleb.
+"""Autoscaling (M2) page.
 
 Shows the hourly on/off schedule chosen by M2: servers ON per period, capacity ON against demand,
 the power of each data center against its cap, start-ups, and the solver statistics.
 Lets the user re-solve ONLY the schedule (same placement), and test a placement loaded from a CSV
 (e.g. exported by M1), so M2 can be checked independently of M1.
-Never builds a model here: it calls core.pipeline.run_chain. Uses Person 6's charts
-(viz.charts.schedule_heatmap / demand_vs_capacity) when they exist, and a Plotly fallback until then.
+Never builds a model here: it calls core.pipeline.run_chain. Uses charts
+(viz.charts.schedule_heatmap / demand_vs_capacity) when they exist, and a Plotly fallback when it is unavailable.
 """
 import os
 import sys
@@ -136,7 +136,7 @@ with left:
         fig = demand_vs_capacity(result, data)
     except (ImportError, NotImplementedError):
         pass
-    if fig is None:     # fallback until Person 6's chart is ready
+    if fig is None:     # fallback when the chart is unavailable
         x = [hour_label(t) for t in range(n_per)]
         fig = go.Figure()
         fig.add_scatter(x=x, y=cap_on.values, name="capacity ON (rho x vCPU)", line=dict(color=BLUE, width=2,

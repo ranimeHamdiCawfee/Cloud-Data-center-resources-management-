@@ -1,4 +1,4 @@
-"""Dynamic data loading (CSV folder, Excel workbook, JSON) with validation. Owner: Person 4.
+"""Dynamic data loading (CSV folder, Excel workbook, JSON) with validation.
 
 Backward compatible: save_dir, load_dir, load_excel, load_json and validate keep
 their names and behaviour. New: load_any, load_files (Streamlit uploads),

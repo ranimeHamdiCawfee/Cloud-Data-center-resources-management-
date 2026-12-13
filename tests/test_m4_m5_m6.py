@@ -1,4 +1,4 @@
-"""Tests for the extra modules M4 (resilience), M5 (maintenance) and M6 (migration).
+"""Tests for modules M4 (resilience), M5 (maintenance) and M6 (migration).
 Run with:  python -m pytest -q tests/test_m4_m5_m6.py   (or python tests/test_m4_m5_m6.py)
 Real gurobipy is used when installed, otherwise the scipy test shim.
 Each module has a tiny example that can be solved by hand, plus checks on the generated dataset."""

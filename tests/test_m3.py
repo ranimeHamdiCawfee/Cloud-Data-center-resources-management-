@@ -1,4 +1,4 @@
-"""Tests of M3 (routing and energy) and of the M3 -> M2 feedback loop. Owner: Person 3.
+"""Tests of M3 (routing and energy) and of the M3 -> M2 feedback loop.
 Run:  python -m pytest -q tests/test_m3.py      (or python tests/test_m3.py)
 
 Part 1: tiny instances (1 data center, 1 server, 1 service, 1 region) whose optimum is computed by hand.

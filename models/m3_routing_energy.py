@@ -1,5 +1,4 @@
 """Module 3 - request routing and energy mix (PL), one LP per period t, with u*_st fixed by M2.
-Owner: Person 3.
 
 Sets: A services, R regions, D data centers, G = {grid, solar, green, diesel}, S_t servers ON in t (from M2).
 Variables (all continuous >= 0):

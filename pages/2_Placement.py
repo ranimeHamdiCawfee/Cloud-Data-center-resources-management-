@@ -1,10 +1,10 @@
-"""Placement (M1) page. Owner: Person 1.
+"""Placement (M1) page.
 
 Shows which servers are used, where each service replica runs (map + table), how full each used server is,
 the capex, and the budget analysis (smallest feasible budget B* and the budget / cost trade-off).
 Never builds a model here: the full chain runs through ui_common.run_models (core.pipeline.run_chain), and the
-budget analysis calls the M1 helpers in models/m1_placement.py. Uses Person 6's viz.maps.placement_map when it
-exists, and a simple Plotly fallback until then.
+budget analysis calls the M1 helpers in models/m1_placement.py. Uses viz.maps.placement_map when it
+exists, and a simple Plotly fallback when it is unavailable.
 """
 from dataclasses import replace
 
@@ -99,7 +99,7 @@ try:
     drawn = True
 except (NotImplementedError, ImportError):
     pass
-if not drawn:       # fallback until Person 6's placement_map is ready
+if not drawn:       # fallback when the placement map is unavailable
     per_dc = placement.groupby("dc_id").agg(services=("service_id", lambda s: ", ".join(sorted(set(s)))),
                                             replicas=("service_id", "size"),
                                             servers=("server_id", "nunique"))

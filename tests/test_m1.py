@@ -1,4 +1,4 @@
-"""Tests of M1 (placement and server selection). Owner: Person 1.
+"""Tests of M1 (placement and server selection).
 Run:  python -m pytest -q tests/test_m1.py      (or python tests/test_m1.py)
 
 Part 1: a tiny instance (3 servers, 2 services) whose optimum is computed by hand.

@@ -1,4 +1,4 @@
-"""Migration page (M6): move replicas or buy servers after a change. Owner: Person 5 (new module)."""
+"""Migration page (M6): move replicas or buy servers after a change."""
 from pathlib import Path
 
 import streamlit as st

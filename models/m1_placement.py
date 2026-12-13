@@ -1,4 +1,4 @@
-"""Module 1 - service placement and server selection (PLNE). Owner: Person 1.
+"""Module 1 - service placement and server selection (PLNE).
 
 Sets      A services, C subset of A critical services, D data centers, S servers (minus failed / disabled ones),
           S_d servers of DC d, E conflicting service pairs, X = {(a,s): zone(dc(s)) allowed for a; a service with no zone restriction ("*") is allowed everywhere}.

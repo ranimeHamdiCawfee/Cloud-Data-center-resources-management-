@@ -1,5 +1,4 @@
 """Module 2 - multi-period autoscaling / server on-off scheduling (PLM: binaries + continuous loads).
-Owner: Khadija Ben Taleb.
 
 Sets      T periods (length dt hours), S servers chosen by M1, A services, D data centers,
           P_a = servers hosting a replica of service a (output of M1), H_s = services hosted on s.

@@ -1,4 +1,4 @@
-"""Plotly charts. Owner: Person 6.
+"""Plotly charts.
 Agree these function names with Persons 1-5 before changing them.
 `result` = the dict returned by core.pipeline.run_chain; `data` = the dataset dict.
 Every function returns a plotly Figure. They only read the result: no model is built here.
@@ -8,7 +8,7 @@ import plotly.express as px
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-# Same colors as the Routing and energy page (Person 3), so every page looks the same.
+# Same colors as the Routing and energy page, so every page looks the same.
 SOURCE_COLORS = {"solar": "#E8A317", "green": "#2E8B57", "grid": "#5B6C8F", "diesel": "#8B3A3A"}
 SOURCE_ORDER = ["solar", "green", "grid", "diesel"]
 BLUE, RED, GREY = "#2E6DB4", "#C0392B", "#B0B7C3"

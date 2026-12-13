@@ -1,4 +1,4 @@
-"""Resilience page (M4): primary and backup data center of every region. Owner: Person 5 (new module)."""
+"""Resilience page (M4): primary and backup data center of every region."""
 import streamlit as st
 
 from models.common import InfeasibleError

@@ -1,4 +1,4 @@
-"""Maintenance page (M5): when to take each server out of service. Owner: Person 5 (new module)."""
+"""Maintenance page (M5): when to take each server out of service."""
 import pandas as pd
 import streamlit as st
 

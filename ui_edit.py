@@ -1,6 +1,6 @@
 """Edit the loaded data directly in the application (no need to go back to a CSV file).
 
-Use in pages/1_Data.py (owner: Person 4), after the data is loaded:
+Use in pages/1_Data.py, after the data is loaded:
 
     from ui_edit import render_data_editor
     render_data_editor()

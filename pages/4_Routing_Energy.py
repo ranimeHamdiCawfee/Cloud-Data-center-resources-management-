@@ -1,10 +1,10 @@
-"""Routing and energy (M3) page. Owner: Person 3.
+"""Routing and energy (M3) page.
 
 Shows where each region's traffic is served, the latency against the SLA, unserved demand and its cause,
 the energy mix per data center, and what the M3 -> M2 feedback loop did.
 Never builds a model here: it only reads the result of core.pipeline.run_chain (via ui_common.run_models).
-Uses Person 6's functions (viz.maps.flows_map, viz.charts.energy_mix_chart) when they exist, and a
-simple Plotly fallback until then.
+Uses functions (viz.maps.flows_map, viz.charts.energy_mix_chart) when they exist, and a
+simple Plotly fallback when it is unavailable.
 """
 import pandas as pd
 import plotly.express as px
@@ -100,7 +100,7 @@ try:
     drawn = True
 except (NotImplementedError, ImportError):
     pass
-if not drawn:       # fallback until Person 6's flows_map is ready
+if not drawn:       # fallback when the flows map is unavailable
     reg = data["regions"].set_index("region_id")
     dc = data["datacenters"].set_index("dc_id")
     fp = flows[flows.period == period].groupby(["region_id", "dc_id"]).flow.sum().reset_index()

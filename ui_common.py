@@ -1,4 +1,4 @@
-"""Shared helpers for all pages of the app. Owner: Person 5.
+"""Shared helpers for all pages of the app.
 
 Streamlit re-runs a page from top to bottom at every click. Variables are lost
 between runs, so everything we want to keep (dataset, parameters, last result)
