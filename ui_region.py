@@ -10,6 +10,7 @@ import streamlit as st
 
 from core import regions as rg
 from core.generator import generate
+from core.geography import country_names, country_profile, catalogue_available
 from core.zones import describe
 
 CUSTOM_KEY = rg.CUSTOM
@@ -63,8 +64,15 @@ def _custom_builder(key):
 def region_picker(compact=False, key="region"):
     """Show the selector. Returns (data, source_text) when the user generates a dataset, else None."""
     labels = rg.labels()
+    labels.update({f"world:{code}": name for code, name in country_names().items()})
     options = list(labels) if compact else list(labels) + [CUSTOM_KEY]
+    if not catalogue_available():
+        st.caption("Install geonamescache for all countries. Greece and the example profiles work offline.")
     default = st.session_state.get("region_key", rg.DEFAULT)
+    revision = st.session_state.get("dataset_revision", 0)
+    if st.session_state.get(f"{key}_revision") != revision:
+        st.session_state.pop(f"{key}_choice", None)
+        st.session_state[f"{key}_revision"] = revision
     if default not in options:
         default = rg.DEFAULT
     choice = st.selectbox("Country / area", options, index=options.index(default),
@@ -74,7 +82,11 @@ def region_picker(compact=False, key="region"):
     if choice == CUSTOM_KEY:
         custom = _custom_builder(key)
     else:
-        profile = rg.get_profile(choice)
+        try:
+            profile = country_profile(choice.split(":", 1)[1]) if choice.startswith("world:") else rg.get_profile(choice)
+        except ValueError as e:
+            st.warning(str(e))
+            return None
         st.caption(_summary(profile))
         if profile.note and not compact:
             st.caption(profile.note)
@@ -89,7 +101,10 @@ def region_picker(compact=False, key="region"):
                                  "medium: 24 hourly periods (academic license).")
         seed = int(c2.number_input("Seed", min_value=0, value=7, step=1, key=f"{key}_seed",
                                    help="Same seed = same synthetic demand."))
-    if st.button("Generate the dataset for this area", type="primary", key=f"{key}_go"):
+    left, right = st.columns(2)
+    generate_only = left.button("Generate data", key=f"{key}_go", use_container_width=True)
+    generate_run = right.button("Generate & run", type="primary", key=f"{key}_go_run", use_container_width=True)
+    if generate_only or generate_run:
         try:
             if custom is not None:
                 sites, regs, name, co2, reg_zones = custom
@@ -101,5 +116,5 @@ def region_picker(compact=False, key="region"):
             st.error(str(e))
             return None
         st.session_state.region_key = choice
-        return data, f"generated: {profile.label}, size={size}, seed={seed}, residency={residency}"
+        return data, f"generated: {profile.label}, size={size}, seed={seed}, residency={residency}", generate_run
     return None

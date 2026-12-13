@@ -1,112 +1,79 @@
-"""Data page. Owner: Person 4.
-
-Upload CSV / Excel / JSON or generate a seeded sample, validate it, preview every
-table, and store the dataset for the other pages.
-"""
-import os
-import sys
-
+"""Load, generate, locate, edit and solve the active dataset."""
 import streamlit as st
-
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-
-from core import data_loader as dl            # noqa: E402
-from ui_common import setup_page              # noqa: E402
-from ui_edit import render_data_editor      # noqa: E402
-from ui_region import region_picker           # noqa: E402
-from viz import export                        # noqa: E402
-
-# Session keys. CONFIRM with Person 5 (check ui_common.py / app.py) that "data" is
-# the key the other pages read. "data_source" is only used for display.
-KEY = "data"
-SRC_KEY = "data_source"
-RAW_KEY = "data_raw"      # last loaded dataset, even if it has errors (for preview)
+from core import data_loader as dl
+from ui_common import publish_dataset, region_label, run_models, setup_page
+from ui_edit import render_data_editor, to_excel_bytes
+from ui_geography import render_location_editor
+from ui_region import region_picker
+from ui_style import show_dataset_map, currency_unit
 
 setup_page("Data")
-st.caption("Choose a country or area, or load your own files. Nothing is hard-coded in the models.")
+data = st.session_state.data
+with st.expander("Load or generate data" if data is None else "Change dataset — upload or generate",
+                 expanded=data is None):
+    left, right = st.columns(2, gap="large")
+    with left:
+        st.subheader("Upload files")
+        st.caption("Named CSV tables, an Excel workbook, or one JSON file.")
+        files = st.file_uploader("Choose file(s)", type=["csv", "xlsx", "xls", "json"], accept_multiple_files=True)
+        a, b = st.columns(2)
+        load = a.button("Load files", disabled=not files)
+        load_run = b.button("Load & run", disabled=not files, type="primary")
+        if load or load_run:
+            try:
+                new, ignored = dl.load_files(files)
+                if ignored:
+                    st.warning("Ignored: " + ", ".join(ignored))
+                if publish_dataset(new, "uploaded: " + ", ".join(f.name for f in files)):
+                    st.session_state.pop("region_key", None)
+                    if load_run:
+                        run_models()
+                    st.rerun()
+            except ValueError as e:
+                st.error(str(e))
+    with right:
+        st.subheader("Generate a sample")
+        picked = region_picker(key="data_region")
+        if picked and publish_dataset(picked[0], picked[1]):
+            if picked[2]:
+                run_models()
+            st.rerun()
 
-
-def set_dataset(data, source):
-    """Validate, keep for preview, and publish to the other pages only if there are no errors."""
-    errs, warns = dl.diagnose(data, st.session_state.params.rho)
-    st.session_state[RAW_KEY] = data
-    st.session_state["data_errors"], st.session_state["data_warnings"] = errs, warns
-    if not errs:
-        st.session_state[KEY] = data
-        st.session_state[SRC_KEY] = source
-        st.session_state["result"] = None       # results of the previous dataset no longer match
-
-
-left, right = st.columns(2, gap="large")
-
-with left:
-    st.subheader("Upload files")
-    st.write("Several CSVs named like `servers.csv`, one Excel workbook (one sheet per table), or one JSON file.")
-    files = st.file_uploader("Choose file(s)", type=["csv", "xlsx", "xls", "json"],
-                             accept_multiple_files=True)
-    if st.button("Load files", disabled=not files):
-        try:
-            data, ignored = dl.load_files(files)
-            if ignored:
-                st.warning(f"Ignored (not a known table): {', '.join(ignored)}")
-            set_dataset(data, "uploaded: " + ", ".join(f.name for f in files))
-        except ValueError as e:
-            st.error(str(e))
-
-with right:
-    st.subheader("Choose a region")
-    st.write("Pick a country or area (or describe your own) and generate a matching dataset.")
-    picked = region_picker(key="data_region")
-    if picked:
-        set_dataset(*picked)
-
-# ------------------------------------------------------------------ status
-data = st.session_state.get(RAW_KEY)
-if data is None and KEY in st.session_state:
-    data = st.session_state[KEY]
 if data is None:
-    st.info("No dataset yet. Upload files or generate a sample.")
+    st.info("Upload files or generate a sample to get started.")
     st.stop()
-
-errs = st.session_state.get("data_errors", [])
-warns = st.session_state.get("data_warnings", [])
-st.divider()
-if errs:
-    st.error(f"{len(errs)} problem(s) found. This dataset is NOT used by the other pages.")
-    for e in errs:
-        st.write(f"- {e}")
-else:
-    st.success(f"Dataset valid and ready ({st.session_state.get(SRC_KEY, 'loaded')}).")
+st.subheader("Active dataset")
+st.caption(st.session_state.get("data_source", region_label(data) or "Uploaded dataset"))
+_, warns = dl.diagnose(data, st.session_state.params.rho)
 for w in warns:
     st.warning(w)
+c = st.columns(5)
+for col, label, value in zip(c, ["Data centers", "Servers", "Services", "Regions", "Periods"],
+                             [len(data["datacenters"]), len(data["servers"]), len(data["services"]),
+                              len(data["regions"]), int(data["meta"].periods.iloc[0])]):
+    col.metric(label, value)
+show_dataset_map(data, "data_map", height=400)
 
-# ------------------------------------------------------------------ summary
-if not errs:
-    c = st.columns(5)
-    c[0].metric("Data centers", len(data["datacenters"]))
-    c[1].metric("Servers", len(data["servers"]))
-    c[2].metric("Services", len(data["services"]))
-    c[3].metric("Regions", len(data["regions"]))
-    c[4].metric("Periods", int(data["meta"].periods.iloc[0]))
-    st.map(data["datacenters"][["lat", "lon"]], size=12000)
+with st.expander("Currency and cost units"):
+    st.caption("Generated prices are illustrative cost units (CU). Select a currency only if all amounts in your input use that currency. No exchange-rate conversion is made.")
+    value = st.text_input("Monetary unit (CU, EUR, TND, USD, ...)", value=currency_unit(data),
+                          max_chars=3, key=f"currency_editor_{st.session_state.get('dataset_revision',0)}").strip().upper()
+    if st.button("Save currency label"):
+        if len(value) not in (2, 3) or not value.isalpha() or (len(value) == 2 and value != "CU"):
+            st.error("Use CU or a three-letter currency code.")
+        else:
+            # Presentation metadata only: no change in numerical results.
+            data["meta"] = data["meta"].assign(currency=value)
+            st.session_state.data_raw = data
+            st.rerun()
 
-# ------------------------------------------------------------------ edit (only a valid dataset can be edited)
-if not errs:
+render_location_editor()
+with st.expander("Edit tables / delete rows", expanded=False):
     render_data_editor()
-
-# ------------------------------------------------------------------ preview
-st.subheader("Preview")
-names = [t for t in dl.TABLES if t in data]
-for tab, name in zip(st.tabs(names), names):
-    with tab:
-        st.caption(f"{len(data[name])} rows x {len(data[name].columns)} columns")
-        st.dataframe(data[name], use_container_width=True, hide_index=True)
-
-# ------------------------------------------------------------------ download
-st.subheader("Download this dataset")
-try:
-    st.download_button("Excel workbook (one sheet per table)", export.to_excel_bytes(data),
-                       file_name="dataset.xlsx",
+with st.expander("Preview active data & export", expanded=False):
+    names = [t for t in dl.TABLES if t in data]
+    name = st.selectbox("Table", names, key="data_preview_table")
+    st.caption(f"{len(data[name])} rows")
+    st.dataframe(data[name], use_container_width=True, hide_index=True)
+    st.download_button("Excel workbook", to_excel_bytes(data), file_name="dataset.xlsx",
                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-except Exception as e:  # keep the page alive if the export fails
-    st.error(f"Could not build the Excel file: {e}")

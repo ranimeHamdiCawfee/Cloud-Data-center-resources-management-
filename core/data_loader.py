@@ -233,6 +233,9 @@ def diagnose(data, rho=0.85):
             chk(t, data[t][c] < 0, f"{c} must be >= 0")
     srv, svc, dcs = data["servers"], data["services"], data["datacenters"]
     chk("datacenters", dcs.pue < 1, "pue must be >= 1")
+    for table in ("datacenters", "regions"):
+        chk(table, ~data[table].lat.between(-90, 90), "latitude must be between -90 and 90")
+        chk(table, ~data[table].lon.between(-180, 180), "longitude must be between -180 and 180")
     chk("energy", (data["energy"].solar_profile < 0) | (data["energy"].solar_profile > 1),
         "solar_profile must be between 0 and 1")
     chk("servers", ~srv.initial_on.isin([0, 1]), "initial_on must be 0 or 1")

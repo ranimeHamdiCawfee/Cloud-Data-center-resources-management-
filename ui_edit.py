@@ -17,6 +17,7 @@ import io
 import pandas as pd
 
 from core.data_loader import TABLES, REQUIRED, validate
+from core.location_edits import cascade_deleted
 
 # tables whose number of rows is fixed (adding a row would break the structure of the data)
 FIXED_ROWS = {"meta", "energy"}
@@ -60,6 +61,8 @@ def apply_edits(data, edited):
     new = dict(data)
     errors = []
     for t, df in edited.items():
+        if "Delete?" in df.columns:
+            df = df.loc[~df["Delete?"].fillna(False).astype(bool)].drop(columns="Delete?")
         df = df.dropna(how="all").reset_index(drop=True)
         required = [c for c in REQUIRED.get(t, df.columns) if c in df.columns]
         for c in required:
@@ -70,6 +73,7 @@ def apply_edits(data, edited):
         new[t] = restore_types(df, data[t]) if t in data else df
     if errors:
         return None, errors
+    new = cascade_deleted(data, new)
     errors = validate(new)
     return (None, errors) if errors else (new, [])
 
@@ -106,31 +110,35 @@ def render_data_editor():
     if data is None:
         return
     ver = st.session_state.get("edit_version", 0)
-    st.subheader("Edit the values")
-    st.caption("Change any cell, add a row at the bottom of a table, or select a row and delete it. "
-               "Nothing is changed until you click **Apply changes**.")
+    from ui_common import publish_dataset, run_models
+    st.caption("Tick Delete? on the rows to remove. Deleting a site, region or service also removes dependent servers, demand, links or conflicts. Residency constraints are checked, never relaxed.")
     names = [t for t in TABLES if t in data]
-    tabs = st.tabs(names)
     edited = {}
-    for tab, t in zip(tabs, names):
+    for tab, t in zip(st.tabs(names), names):
         with tab:
-            edited[t] = st.data_editor(
-                data[t], key=f"editor_{t}_{ver}", hide_index=True,
-                num_rows="fixed" if t in FIXED_ROWS else "dynamic",
-                column_config=_column_config(st, t, data[t], data))
+            frame = data[t].copy()
+            cfg = _column_config(st, t, frame, data)
+            if t not in FIXED_ROWS:
+                frame.insert(0, "Delete?", False)
+                cfg["Delete?"] = st.column_config.CheckboxColumn("Delete?", default=False, help="Mark row for deletion when applying changes.")
+            edited[t] = st.data_editor(frame, key=f"editor_{t}_{ver}", hide_index=True,
+                                       num_rows="fixed" if t in FIXED_ROWS else "dynamic",
+                                       column_config=cfg)
     c = st.columns(3)
-    if c[0].button("Apply changes", type="primary"):
+    apply = c[0].button("Apply changes")
+    run = c[1].button("Apply & run M1–M3", type="primary")
+    if apply or run:
         new, errors = apply_edits(data, edited)
         if errors:
+            st.error("Changes not applied. Fix the following before replacing the active dataset.")
             for e in errors:
-                st.error(e)
-        else:
-            st.session_state.data = new
-            st.session_state.data_raw = new            # the Data page previews this copy
-            st.session_state.result = None
-            st.success("Data updated. Run the models again to see the effect of your changes.")
-    if c[1].button("Discard my edits"):
+                st.write(f"• {e}")
+        elif publish_dataset(new, st.session_state.get("data_source", "Dataset") + " · edited"):
+            if run:
+                run_models()
+            else:
+                st.session_state["data_notice"] = "Data updated. Click Run M1–M3 at the top right to calculate new results."
+            st.rerun()
+    if c[2].button("Discard unsaved edits"):
         st.session_state.edit_version = ver + 1
         st.rerun()
-    c[2].download_button("Download the data (Excel)", to_excel_bytes(data), file_name="data_edited.xlsx",
-                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")

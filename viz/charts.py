@@ -28,7 +28,7 @@ def _empty(text):
     return _layout(fig, height=240)
 
 
-def schedule_heatmap(result):
+def schedule_heatmap(result, off_color="#EEF1F5"):
     """Servers ON by hour (server x period)."""
     sched = result["tables"]["schedule"]
     if len(sched) == 0:
@@ -37,7 +37,7 @@ def schedule_heatmap(result):
     mat = mat.sort_index()                         # server ids start with the DC id, so DCs stay together
     fig = go.Figure(go.Heatmap(
         z=mat.values, x=[str(t) for t in mat.columns], y=list(mat.index),
-        zmin=0, zmax=1, colorscale=[[0, "#EEF1F5"], [0.5, "#EEF1F5"], [0.5, BLUE], [1, BLUE]],
+        zmin=0, zmax=1, colorscale=[[0, off_color], [0.5, off_color], [0.5, BLUE], [1, BLUE]],
         showscale=False, xgap=2, ygap=2,
         customdata=[["ON" if v else "OFF" for v in row] for row in mat.values],
         hovertemplate="%{y}, period %{x}: %{customdata}<extra></extra>"))

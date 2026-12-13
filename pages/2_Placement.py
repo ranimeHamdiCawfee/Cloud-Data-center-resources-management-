@@ -16,7 +16,7 @@ import streamlit as st
 from models.common import InfeasibleError
 from models.m1_placement import budget_curve, m1_inputs, min_feasible_budget
 from ui_common import run_models, setup_page
-from ui_style import current_theme
+from ui_style import current_theme, theme_colors, show_chart, money, money_label
 
 setup_page("Placement")
 st.caption("Which servers do we pay for, and on which servers does each service replica run? "
@@ -42,19 +42,21 @@ with st.expander("M1 parameters", expanded=st.session_state.result is None):
     use_budget = st.checkbox("Limit the capex budget", value=params.capex_budget is not None)
     budget = None
     if use_budget:
-        budget = st.number_input("Capex budget B", 0.0, 1e6, float(params.capex_budget or 300.0), 10.0)
-    st.markdown("**Global investment budget** (money to buy servers, then batteries in M7)")
+        budget = st.number_input(money_label("Capex budget B"), 0.0, 1e6, float(params.capex_budget if params.capex_budget is not None else 300.0), 10.0)
+    st.markdown("**Global investment budget** (money to buy servers in M1, additional servers in M6, then batteries in M7)")
     use_invest = st.checkbox("Limit the investment budget", value=params.invest_budget is not None)
     invest = None
     c1, c2 = st.columns(2)
     if use_invest:
-        invest = c1.number_input("Investment budget", 0.0, 1e9, float(params.invest_budget or 600000.0), 10000.0)
+        invest = c1.number_input(money_label("Investment budget"), 0.0, 1e9, float(params.invest_budget if params.invest_budget is not None else 600000.0), 10000.0)
     life = c2.number_input("Server lifetime (years)", 1, 15, int(round(params.server_lifetime_days / 365)),
                            help="Used to estimate a purchase price (daily cost x lifetime) when the servers "
                                 "table has no purchase_price column.")
-    if st.button("Run the models with these parameters", type="primary"):
+    changed = (rho, headroom, lat_w, budget, invest, 365 * life) != (params.rho, params.headroom, params.lat_weight, params.capex_budget, params.invest_budget, params.server_lifetime_days)
+    if changed:
         params.rho, params.headroom, params.lat_weight, params.capex_budget = rho, headroom, lat_w, budget
         params.invest_budget, params.server_lifetime_days = invest, 365 * life
+    if st.button("Run the models with these parameters", type="primary") or (changed and st.session_state.get("chain_attempted", False)):
         if run_models():
             st.rerun()
 
@@ -71,16 +73,16 @@ placement = result["tables"]["placement"]
 
 # ---------------------------------------------------------------- KPIs
 k1, k2, k3, k4, k5 = st.columns(5)
-k1.metric("Capex", f"{m1['capex']:.0f}")
-k2.metric("Placement cost", f"{m1.get('placement_cost', m1['objective'] - m1['capex']):.1f}",
+k1.metric("Amortised server cost", money(m1["capex"]))
+k2.metric("Placement cost", money(m1.get("placement_cost", (m1.get("objective") or m1["capex"]) - m1["capex"])),
           help="Licences + latency penalty of the chosen replica locations.")
 k3.metric("Servers used", f"{len(m1['used'])} / {len(servers)}")
 k4.metric("Replicas placed", len(placement))
 k5.metric("Data centers used", placement.dc_id.nunique())
 if "investment" in m1:
     left = "" if params.invest_budget is None else \
-        f" Left for batteries: {params.invest_budget - m1['investment']:,.0f}."
-    st.info(f"Money needed to buy the selected servers: {m1['investment']:,.0f}.{left}")
+        f" Left for M6 and M7: {money(params.invest_budget - m1['investment'])}."
+    st.info(f"Money needed to buy the selected servers: {money(m1['investment'])}.{left}")
 if "status" in m1:
     st.caption(f"Solver: {m1['status']}, MIP gap {100 * m1['mip_gap']:.2f} %, "
                f"{m1['n_vars']} variables, {m1['n_constrs']} constraints, "
@@ -93,7 +95,7 @@ try:
     from streamlit_folium import st_folium
     from viz.maps import placement_map
     st_folium(placement_map(result, data, current_theme()), height=480, use_container_width=True,
-              key=f"placement_map_{current_theme()}")
+              key=f"placement_map_{current_theme()}_{st.session_state.get('dataset_revision',0)}", returned_objects=[])
     drawn = True
 except (NotImplementedError, ImportError):
     pass
@@ -110,17 +112,17 @@ if not drawn:       # fallback until Person 6's placement_map is ready
                    f"{int(per_dc.replicas[d])} replicas<br>{per_dc.services[d]}" for d in dcs.index]))
     fig.update_geos(fitbounds="locations", showcountries=True, showland=True, landcolor="#F4F1EA")   # fitbounds: any country
     fig.update_layout(height=480, margin=dict(l=0, r=0, t=0, b=0))
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Marker size indicates how many replicas are assigned to a site.', width="stretch")
     st.caption("Bubble size = number of replicas hosted in the data center. Hover for the services.")
 
 # ---------------------------------------------------------------- service x server matrix
 st.subheader("Replica placement (service x server)")
 mat = placement.assign(v=1).pivot_table(index="service_id", columns="server_id", values="v", fill_value=0)
 mat.index = [f"{a} {services.at[a, 'name']}" for a in mat.index]
-fig = px.imshow(mat, color_continuous_scale=["#FFFFFF", "#2E6DB4"], aspect="auto", zmin=0, zmax=1)
+fig = px.imshow(mat, color_continuous_scale=[theme_colors()["panel"], "#2E6DB4"], aspect="auto", zmin=0, zmax=1)
 fig.update_layout(height=380, coloraxis_showscale=False, margin=dict(l=0, r=0, t=10, b=0))
-fig.update_traces(hovertemplate="%{y} on %{x}<extra></extra>")
-st.plotly_chart(fig, width="stretch")
+fig.update_traces(hovertemplate="%{y} · %{x}: %{z} (1 = hosted)<extra></extra>")
+show_chart(fig, 'Each cell shows whether this server hosts a replica of this service.', width="stretch")
 
 left, right = st.columns(2)
 with left:
@@ -147,7 +149,7 @@ fig.add_bar(x=used_tbl.index, y=used_tbl["vCPU reserved %"], name="vCPU reserved
 fig.add_bar(x=used_tbl.index, y=used_tbl["RAM used %"], name="RAM used %", marker_color="#E8A317")
 fig.add_hline(y=100 * params.rho, line_dash="dash", annotation_text=f"rho = {params.rho:.2f}")
 fig.update_layout(barmode="group", height=320, yaxis_title="%", margin=dict(l=0, r=0, t=10, b=0))
-st.plotly_chart(fig, width="stretch")
+show_chart(fig, 'Compares reserved CPU and RAM with server capacity.', width="stretch")
 
 # ---------------------------------------------------------------- budget analysis
 st.subheader("Budget analysis")
@@ -165,13 +167,13 @@ if st.button("Compute B* and the budget curve"):
 if "m1_budget" in st.session_state:
     b_min, curve = st.session_state.m1_budget
     c1, c2 = st.columns(2)
-    c1.metric("Smallest feasible budget B*", f"{b_min:.0f}")
-    c2.metric("Capex of the current plan", f"{m1['capex']:.0f}", delta=f"{m1['capex'] - b_min:+.0f} vs B*",
+    c1.metric("Smallest feasible budget B*", money(b_min))
+    c2.metric("Capex of the current plan", money(m1["capex"]), delta=f"{money(m1['capex'] - b_min)} vs B*",
               delta_color="off")
     ok = curve[curve.feasible]
     fig = go.Figure(go.Scatter(x=ok.budget, y=ok.objective, mode="lines+markers", name="M1 objective"))
     fig.add_vline(x=b_min, line_dash="dash", annotation_text="B*")
-    fig.update_layout(height=300, xaxis_title="Capex budget B", yaxis_title="M1 objective",
+    fig.update_layout(height=300, xaxis_title=money_label("Capex budget B"), yaxis_title=money_label("M1 objective"),
                       margin=dict(l=0, r=0, t=10, b=0))
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Shows how the M1 objective varies with the allowed capex budget.', width="stretch")
     st.dataframe(curve, width="stretch", hide_index=True)

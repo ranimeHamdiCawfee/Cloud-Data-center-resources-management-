@@ -6,6 +6,7 @@ Every helper is safe: if Plotly is missing or a figure cannot be built, the buil
 so a page never crashes because of its decoration.
 """
 import io
+import re
 
 import numpy as np
 import pandas as pd
@@ -62,7 +63,7 @@ COST_COLORS = {"Purchase (capex)": NEON_CYAN, "Energy": NEON_GREEN, "Start-ups":
 # ---------------------------------------------------------------------------------- friendly labels
 # key used in the code -> (label shown to the user, short help)
 LABELS = {
-    "total_cost": ("Total cost", "Purchase of servers + start-ups + energy + penalties for unserved demand."),
+    "total_cost": ("Total cost", "Amortised server cost + start-ups + energy + penalties over the model horizon; not the full purchase investment."),
     "capex": ("Purchase cost (capex)", "Cost of the servers selected by M1."),
     "startup_cost": ("Start-up cost", "Cost of switching servers on (M2)."),
     "energy_cost": ("Energy cost", "Cost of the electricity and fuel used (M3)."),
@@ -103,6 +104,33 @@ def fmt(v):
     if isinstance(v, (float, np.floating)):
         return (f"{v:,.2f}" if abs(v) < 1000 else f"{v:,.0f}").replace(",", " ")
     return str(v)
+
+
+MONEY_KEYS = {"total_cost", "capex", "startup_cost", "energy_cost", "unserved_penalty",
+              "migration_cost", "capex_new", "investment_new", "investment", "budget_left",
+              "total_cost_after", "cost_before", "cost_after", "saving", "labour_cost"}
+
+
+def currency_unit(data=None):
+    try:
+        if data is None:
+            import streamlit as st
+            data = st.session_state.get("data")
+        if data is not None:
+            unit = str(data["meta"].iloc[0].get("currency", "CU")).strip().upper()
+            if unit == "CU" or re.fullmatch(r"[A-Z]{3}", unit) and unit != "NAN":
+                return unit
+    except Exception:
+        pass
+    return "CU"
+
+
+def money(value, data=None):
+    return f"{value:,.2f} {currency_unit(data)}" if isinstance(value, (int, float, np.number)) else str(value)
+
+
+def money_label(label_text):
+    return f"{label_text} ({currency_unit()})"
 
 
 def friendly_columns(df):
@@ -184,7 +212,7 @@ def _flip_theme():
 
 
 def theme_toggle():
-    """The dark / light button (in the sidebar). Click = switch, the whole app is repainted at once."""
+    """The dark / light button (top right). Click = switch, the whole app is repainted at once."""
     import streamlit as st
     dark = current_theme() == "dark"
     kw = dict(key="theme_toggle_btn", on_click=_flip_theme,
@@ -218,6 +246,8 @@ def _patch_plotly():
                                                  colorway=PALETTE)
                     figure_or_data.update_xaxes(gridcolor=c["grid"])
                     figure_or_data.update_yaxes(gridcolor=c["grid"])
+                    if any(t.type == "scattergeo" for t in figure_or_data.data):
+                        figure_or_data.update_geos(landcolor=c["panel"], bgcolor=c["bg"], oceancolor=c["bg"], showocean=True, countrycolor=c["border"])
             except Exception:
                 kwargs.pop("theme", None)           # never break a page because of its decoration
             return original(self, figure_or_data, *args, **kwargs)
@@ -239,9 +269,6 @@ def apply_style():
     _patch_plotly()
     with st.sidebar:
         st.markdown("### ⚡ Cloud//RO")
-        theme_toggle()
-        st.caption("Decision support for data center resources. "
-                   "1. Choose the region  2. Run the models  3. Explore the pages.")
 
 
 def card():
@@ -260,7 +287,8 @@ def kpi_row(kpis, keys, deltas=None, inverse=("total_cost", "capex", "energy_cos
     cols = st.columns(len(keys))
     for col, k in zip(cols, keys):
         d = None if not deltas or k not in deltas else deltas[k]
-        col.metric(label(k), fmt(kpis[k]), delta=None if d is None else fmt(d), help=help_for(k),
+        col.metric(label(k), money(kpis[k]) if k in MONEY_KEYS else fmt(kpis[k]),
+                   delta=None if d is None else money(d) if k in MONEY_KEYS else fmt(d), help=help_for(k),
                    delta_color="inverse" if k in inverse else "normal")
 
 
@@ -300,16 +328,68 @@ def _style(fig, title, xlabel, ylabel, height):
     return fig
 
 
-def _show(fig, fallback):
+def add_chart_help(fig, description):
+    """Keep exact values and append one concise model explanation to every trace."""
+    for tr in fig.data:
+        if not hasattr(tr, "hovertemplate"):
+            continue
+        template = tr.hovertemplate
+        if not isinstance(template, str) or not template:
+            kind = tr.type
+            if kind == "pie":
+                template = "%{label}: %{value:.2f} (%{percent})<extra></extra>"
+            elif kind == "heatmap":
+                template = "%{y} · %{x}: %{z}<extra></extra>"
+            elif kind in ("scattergeo", "scattermap", "scattermapbox"):
+                template = "%{hovertext}" if getattr(tr, "hovertext", None) is not None else "%{text}"
+                template += "<extra></extra>"
+            else:
+                series = str(tr.name or "")
+                template = "%{x}: %{y:.2f}" + ("<extra>"+series+"</extra>" if series else "<extra></extra>")
+        note = "<br>" + description
+        if description not in template:
+            tr.hovertemplate = template.replace("<extra>", note+"<extra>", 1) if "<extra>" in template else template+note
+    return fig
+
+
+def show_chart(fig, description, container=None, **kwargs):
+    import streamlit as st
+    add_chart_help(fig, description)
+    target = container if container is not None else st
+    target.plotly_chart(fig, **kwargs)
+
+
+def show_dataset_map(data, key, height=360):
     import streamlit as st
     try:
-        st.plotly_chart(fig)
+        from streamlit_folium import st_folium
+        from viz.maps import dataset_map
+        st_folium(dataset_map(data, current_theme()), height=height, use_container_width=True,
+                  key=f"{key}_{current_theme()}_{st.session_state.get('dataset_revision', 0)}",
+                  returned_objects=[])
+    except ImportError:
+        import plotly.graph_objects as go
+        d, r = data["datacenters"], data["regions"]
+        fig = go.Figure()
+        fig.add_scattergeo(lat=r.lat, lon=r.lon, text=r.region_name, mode="markers", name="Demand regions")
+        fig.add_scattergeo(lat=d.lat, lon=d.lon, text=d.city, mode="markers+text", name="Data centers")
+        c = theme_colors()
+        fig.update_geos(fitbounds="locations", showcountries=True, showland=True, landcolor=c["panel"], bgcolor=c["bg"])
+        fig.update_layout(height=height, margin=dict(l=0, r=0, b=0, t=0))
+        show_chart(fig, "Candidate data centers and locations generating demand.")
+    st.caption("Data centers and demand regions. Hover a marker to identify the location.")
+
+
+def _show(fig, fallback, description):
+    import streamlit as st
+    try:
+        show_chart(fig, description)
     except Exception:
         fallback()
 
 
 def bar(df, title=None, xlabel=None, ylabel=None, stacked=False, colors=None, hline=None, hline_label=None,
-        height=360):
+        height=360, description=None):
     """df: wide table (index = categories on the x axis, one column per series)."""
     import streamlit as st
     df = df.copy()
@@ -325,14 +405,14 @@ def bar(df, title=None, xlabel=None, ylabel=None, stacked=False, colors=None, hl
                          color_discrete_map=col_map)
         if hline is not None:
             fig.add_hline(y=hline, line_dash="dash", line_color=NEON_PINK, annotation_text=hline_label or "")
-        _show(_style(fig, title, xlabel, ylabel, height), lambda: st.bar_chart(df))
+        _show(_style(fig, title, xlabel, ylabel, height), lambda: st.bar_chart(df), description or title or f"Comparison of {ylabel or 'values'} by {xlabel or 'category'}.")
     except Exception:
         if title:
             st.markdown(f"**{title}**")
         st.bar_chart(df)
 
 
-def line(df, title=None, xlabel=None, ylabel=None, colors=None, step=False, area=False, height=340):
+def line(df, title=None, xlabel=None, ylabel=None, colors=None, step=False, area=False, height=340, description=None):
     """df: wide table (index on the x axis, one column per series)."""
     import streamlit as st
     try:
@@ -343,14 +423,14 @@ def line(df, title=None, xlabel=None, ylabel=None, colors=None, step=False, area
         else:
             fig = px.line(df, x=df.index, y=list(df.columns), markers=True, color_discrete_map=col_map,
                           line_shape="hv" if step else "linear")
-        _show(_style(fig, title, xlabel, ylabel, height), lambda: (st.area_chart if area else st.line_chart)(df))
+        _show(_style(fig, title, xlabel, ylabel, height), lambda: (st.area_chart if area else st.line_chart)(df), description or title or f"Evolution of {ylabel or 'values'} by {xlabel or 'period'}.")
     except Exception:
         if title:
             st.markdown(f"**{title}**")
         (st.area_chart if area else st.line_chart)(df)
 
 
-def donut(series, title=None, height=340):
+def donut(series, title=None, height=340, description=None):
     """series: pandas Series, index = names, values = amounts."""
     import streamlit as st
     try:
@@ -359,7 +439,7 @@ def donut(series, title=None, height=340):
                      color=[str(i) for i in series.index],
                      color_discrete_map={**COST_COLORS, **DC_COLORS, **SOURCE_COLORS})
         fig.update_traces(textinfo="percent+label", sort=False)
-        _show(_style(fig, title, None, None, height), lambda: st.bar_chart(series))
+        _show(_style(fig, title, None, None, height), lambda: st.bar_chart(series), description or title or "Share of the total for each category.")
     except Exception:
         if title:
             st.markdown(f"**{title}**")
@@ -372,7 +452,8 @@ def results_excel_bytes(result):
     buf = io.BytesIO()
     kp = result["kpis"]
     with pd.ExcelWriter(buf, engine="openpyxl") as xl:
-        pd.DataFrame({"KPI": [label(k) for k in kp], "Value": list(kp.values())}).to_excel(xl, sheet_name="KPIs",
+        pd.DataFrame({"KPI": [label(k) for k in kp], "Value": list(kp.values()),
+                      "Unit": [currency_unit() if k in MONEY_KEYS else "" for k in kp]}).to_excel(xl, sheet_name="KPIs",
                                                                                           index=False)
         for name, t in result["tables"].items():
             t.to_excel(xl, sheet_name=str(name)[:31], index=False)

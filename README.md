@@ -35,7 +35,7 @@ M1 placement --> M2 autoscaling --> M3 routing and energy
 - The chain M1 -> M2 -> M3 is in `core/pipeline.py` (`run_chain`). M1 reserves `headroom x peak` capacity per service,
   M2 switches the selected servers on or off in each period, M3 routes the traffic on the servers that are ON.
   A data center can serve a service only if it hosts a replica of it on a server that is ON.
-- M4 to M7 only read the results of the chain. They do not change M1, M2 or M3.
+- M4 and M5 analyse the base chain. M6 proposes a scenario placement; M7 can use it by recomputing M2–M3 on that placement, with M1 and M6 purchases deducted from the shared budget. This is sequential, not joint optimization.
 - Scenarios (`core/scenarios.py`) change the data or the parameters and re-run the chain. M6 turns any scenario
   into a migration plan.
 
@@ -173,3 +173,6 @@ OWNERS.md                   who owns which file
 - M7 uses stylised battery prices and a fixed efficiency; the battery of one data center cannot feed another one.
 - Costs, power values and prices are stylised: replace them with realistic data.
 - Ideas: failover paths in the network, several days in M7, demand uncertainty (stochastic or robust versions).
+
+### Updating results
+After the initial solve, changing model inputs on the same page triggers a new solve. New datasets and base-chain runs clear dependent analyses; optional analyses must be launched again, so no old results are displayed as current. M6 records actual purchase prices (not daily amortisation); M7 uses the last successful migration scenario if present, and displays the cumulative investment.

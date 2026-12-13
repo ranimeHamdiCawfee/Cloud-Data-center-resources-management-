@@ -2,7 +2,7 @@
 import streamlit as st
 
 from ui_common import run_models, setup_page
-from ui_style import bar, donut, download_results, kpi_row, line
+from ui_style import bar, donut, download_results, kpi_row, line, currency_unit
 
 setup_page("Dashboard")
 st.caption("All the key figures of the last run. Hover a chart for exact values.")
@@ -35,14 +35,14 @@ with left:
     import pandas as pd
     costs = pd.Series({"Purchase (capex)": k["capex"], "Energy": k["energy_cost"], "Start-ups": k["startup_cost"],
                        "Unserved penalty": k["unserved_penalty"]})
-    donut(costs[costs > 0], "Where the money goes")
+    donut(costs[costs > 0], f"Where the money goes ({currency_unit()})", description="Breakdown of model-horizon cost: amortised servers, energy, startups and unmet demand.")
     on = tables["schedule"].groupby("period")["on"].sum().rename("Servers ON").to_frame()
-    line(on, "Servers switched on in each period", "Period", "Servers", step=True)
+    line(on, "Servers switched on in each period", "Period", "Servers", step=True, description="M2 chooses how many servers are active at each period.")
 with right:
     energy = tables["energy"].pivot_table(index="period", columns="source", values="kw", aggfunc="sum").fillna(0)
-    line(energy, "Power by source", "Period", "Power (kW)", area=True)
+    line(energy, "Power by source", "Period", "Power (kW)", area=True, description="Power supplied by each energy source as demand changes.")
     hosted = tables["placement"].groupby("dc_id")["service_id"].count().rename("Replicas").to_frame()
-    bar(hosted, "Service replicas hosted in each data center", "Data center", "Replicas")
+    bar(hosted, "Service replicas hosted in each data center", "Data center", "Replicas", description="M1 distributes service copies among candidate data centers.")
 
 st.divider()
 download_results(result)

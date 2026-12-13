@@ -120,6 +120,6 @@ def generate(seed=7, size="small", region=None, residency="preset", profile=None
     energy = pd.DataFrame(en, columns=["period", "hour", "grid_price", "green_price", "diesel_price",
                                        "solar_profile", "co2_grid"])
     meta = pd.DataFrame([dict(periods=n_per, hours_per_period=dt, seed=seed, size=size,
-                              region=prof.key, region_label=prof.label, residency=residency)])
+                              region=prof.key, region_label=prof.label, residency=residency, currency="CU")])
     return dict(datacenters=dcs, servers=servers, services=services, conflicts=conflicts,
                 regions=regions, demand=demand, links=links, energy=energy, meta=meta)

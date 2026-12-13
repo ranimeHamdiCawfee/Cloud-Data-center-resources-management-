@@ -148,8 +148,8 @@ def custom_profile(sites, demand_regions, name="Custom area", co2_grid=0.45, reg
     Raises ValueError with a readable message if the tables are unusable.
     """
     import pandas as pd
-    s = pd.DataFrame(sites).dropna(subset=["city", "lat", "lon"]).reset_index(drop=True)
-    r = pd.DataFrame(demand_regions).dropna(subset=["name", "lat", "lon"]).reset_index(drop=True)
+    s = pd.DataFrame(sites).dropna(how="all").reset_index(drop=True)
+    r = pd.DataFrame(demand_regions).dropna(how="all").reset_index(drop=True)
     if s.empty:
         raise ValueError("Add at least one data center site (city, lat, lon).")
     if len(s) < 2:
@@ -157,7 +157,9 @@ def custom_profile(sites, demand_regions, name="Custom area", co2_grid=0.45, reg
                          "(geo-redundancy). With a single site, mark those services as non-critical on the Data page.")
     if r.empty:
         raise ValueError("Add at least one demand region (name, lat, lon).")
-    for df, what in ((s, "site"), (r, "region")):
+    for df, what, name_col in ((s, "site", "city"), (r, "region", "name")):
+        if df[name_col].isna().any() or df[name_col].astype(str).str.strip().eq("").any():
+            raise ValueError(f"Every {what} needs a name.")
         for c in ("lat", "lon"):
             df[c] = pd.to_numeric(df[c], errors="coerce")
         if df[["lat", "lon"]].isna().any().any():
@@ -167,7 +169,8 @@ def custom_profile(sites, demand_regions, name="Custom area", co2_grid=0.45, reg
     ids = _codes(s.city)
     dcs = []
     for i, row in s.iterrows():
-        zone = str(row.get("zone", "") or "").strip() or "ZONE1"
+        zone = str(row.get("zone", "")).strip() if pd.notna(row.get("zone")) else "ZONE1"
+        zone = zone or "ZONE1"
         pue = float(row["pue"]) if pd.notna(row.get("pue")) else 1.4
         sol = float(row["solar_cap_kw"]) if pd.notna(row.get("solar_cap_kw")) else 6.0
         dcs.append((ids[i], str(row.city), float(row.lat), float(row.lon), zone, max(pue, 1.0), max(sol, 0.0)))

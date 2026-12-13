@@ -107,7 +107,8 @@ def solve_m6(data, old_placement, params, mig_fixed=0.5, mig_per_gb=0.1):
     used = {s for ss in new.values() for s in ss}
     bought = sorted(s for s in used if s not in U0)
     n_rep = int(services.replicas.sum())
-    kpis = dict(replicas_total=n_rep, replicas_moved=len(moves),
+    investment_new = investment_of(servers, bought, params.server_lifetime_days)
+    kpis = dict(investment_new=investment_new, replicas_total=n_rep, replicas_moved=len(moves),
                 stability_pct=round(100 * (1 - len(moves) / n_rep), 1),
                 migration_cost=round(float(moves.cost.sum()), 2) if len(moves) else 0.0,
                 servers_bought=len(bought), capex_new=round(float(sum(servers.at[s, "fixed_cost"] for s in bought)), 2),

@@ -12,7 +12,7 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from ui_common import run_models, setup_page
-from ui_style import current_theme
+from ui_style import current_theme, show_chart, money
 
 setup_page("Routing and energy")
 
@@ -38,8 +38,10 @@ with st.expander("M3 parameters", expanded=st.session_state.result is None):
                       help="Share of the power that must come from solar or the green contract, every period.")
     alpha = c2.number_input("Latency weight (alpha)", 0.0, 1.0, float(params.alpha), 0.001, format="%.3f",
                             help="Cost of 1 ms x 1 vCPU of latency in the M3 objective.")
-    if st.button("Run the models with these parameters", type="primary"):
+    changed = (share, alpha) != (params.renewable_share, params.alpha)
+    if changed:
         params.renewable_share, params.alpha = share, alpha
+    if st.button("Run the models with these parameters", type="primary") or (changed and st.session_state.get("chain_attempted", False)):
         if run_models():
             st.rerun()
 
@@ -73,7 +75,7 @@ c[3].metric("SLA violations (service x period)", k["sla_violations"])
 st.subheader("Energy")
 c = st.columns(4)
 c[0].metric("Energy (kWh)", k["energy_kwh"])
-c[1].metric("Energy cost", k["energy_cost"])
+c[1].metric("Energy cost", money(k["energy_cost"]))
 c[2].metric("CO2 (kg)", k["co2_kg"])
 c[3].metric("Renewable share (%)", k["renewable_pct"],
             delta=f"target {100 * (params.renewable_share or 0):.0f} %", delta_color="off")
@@ -94,7 +96,7 @@ try:
     from streamlit_folium import st_folium
     from viz.maps import flows_map
     st_folium(flows_map(result, data, period, current_theme()), height=520, use_container_width=True,
-              key=f"flows_map_{current_theme()}")
+              key=f"flows_map_{current_theme()}_{st.session_state.get('dataset_revision',0)}_{period}", returned_objects=[])
     drawn = True
 except (NotImplementedError, ImportError):
     pass
@@ -120,7 +122,7 @@ if not drawn:       # fallback until Person 6's flows_map is ready
                                            for d in dc.index]))
     fig.update_geos(fitbounds="locations", showcountries=True, showland=True, landcolor="#F4F1EA")
     fig.update_layout(height=520, margin=dict(l=0, r=0, t=0, b=0), legend=dict(x=0, y=1))
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Lines represent routed traffic. Thicker lines carry more vCPU demand.', width="stretch")
 
 left, right = st.columns(2)
 with left:
@@ -147,7 +149,7 @@ if len(latency):
     fig.add_scatter(x=per.service_id, y=per.max_ms, mode="markers", name="SLA limit (ms)",
                     marker=dict(symbol="line-ew-open", size=28, line=dict(width=3, color="#C0392B")))
     fig.update_layout(height=340, margin=dict(t=10, b=10), yaxis_title="ms")
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Compares each service latency to its SLA limit.', width="stretch")
     if per.periods_violated.sum():
         st.error("SLA violated: " + ", ".join(f"{r.service_id} ({r.periods_violated} periods)"
                                               for r in per.itertuples() if r.periods_violated))
@@ -179,14 +181,14 @@ with left:
         fig = px.area(mix, x="period", y="kw", color="source", color_discrete_map=SOURCE_COLORS,
                       category_orders=dict(source=["solar", "green", "grid", "diesel"]))
         fig.update_layout(height=340, margin=dict(t=10, b=10), yaxis_title="kW")
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Shows the energy sources supplying the fleet throughout the day.', width="stretch")
 with right:
     st.markdown("**Energy per data center and source (kWh)**")
     per_dc = energy.assign(kwh=energy.kw * dt).groupby(["dc_id", "source"]).kwh.sum().reset_index()
     fig = px.bar(per_dc, x="dc_id", y="kwh", color="source", color_discrete_map=SOURCE_COLORS,
                  category_orders=dict(source=["solar", "green", "grid", "diesel"]))
     fig.update_layout(height=340, margin=dict(t=10, b=10), yaxis_title="kWh", xaxis_title="")
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Energy consumed by each data center, broken down by source.', width="stretch")
 summary = energy.assign(kwh=energy.kw * dt).groupby("source")[["kwh", "cost", "co2_kg"]].sum().round(2)
 st.dataframe(summary, width="stretch")
 

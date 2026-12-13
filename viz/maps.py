@@ -30,7 +30,29 @@ def _base_map(points, theme="light"):
             "<style>.leaflet-tile-pane {filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.85);}"
             ".leaflet-container {background: #1b1f2a;}</style>"))
     pad = 0.3 if max(lats) - min(lats) < 8 else 1.0
-    m.fit_bounds([[min(lats) - pad, min(lons) - pad], [max(lats) + pad, max(lons) + pad]])
+    m.fit_bounds([[max(-90, min(lats) - pad), max(-180, min(lons) - pad)], [min(90, max(lats) + pad), min(180, max(lons) + pad)]])
+    return m
+
+
+def dataset_map(data, theme="light"):
+    """Map all active locations, including sites that have no server or assigned replica."""
+    dcs, regs = data["datacenters"], data["regions"]
+    T = MAP_THEMES[theme]
+    m = _base_map(list(zip(dcs.lat, dcs.lon)) + list(zip(regs.lat, regs.lon)), theme)
+    for r in regs.itertuples():
+        folium.CircleMarker([r.lat, r.lon], radius=5, color=T["region_line"], fill=True,
+                            fill_color=T["region_fill"], fill_opacity=0.8,
+                            tooltip=f"Demand region: {html.escape(str(r.region_name))}").add_to(m)
+    counts = data["servers"].groupby("dc_id").server_id.count()
+    for d in dcs.itertuples():
+        name = html.escape(str(d.city))
+        n = int(counts.get(d.dc_id, 0))
+        folium.CircleMarker([d.lat, d.lon], radius=10, color=BLUE, weight=2, fill=True,
+                            fill_opacity=0.75,
+                            tooltip=f"Data center: {name} ({html.escape(str(d.zone))}) — {n} servers").add_to(m)
+        folium.Marker([d.lat, d.lon], icon=folium.DivIcon(icon_size=(130, 20), icon_anchor=(-12, 10),
+                      html=f"<div style='color:{T['text']};font-weight:bold;font-size:12px'>{name}</div>")).add_to(m)
+    _legend(m, "Active locations", [(BLUE, "Data center"), (T["region_line"], "Demand region")], T)
     return m
 
 
@@ -41,8 +63,11 @@ def placement_map(result, data, theme="light"):
     all_servers = data["servers"].groupby("dc_id").server_id.count()
     pl = result["tables"]["placement"]
     T = MAP_THEMES[theme]
-    m = _base_map(list(zip(dcs.lat, dcs.lon)), theme)
-
+    regs = data["regions"]
+    m = _base_map(list(zip(dcs.lat, dcs.lon)) + list(zip(regs.lat, regs.lon)), theme)
+    for r in regs.itertuples():
+        folium.CircleMarker([r.lat, r.lon], radius=4, color=T["region_line"], fill=True,
+                            fill_color=T["region_fill"], tooltip=f"Demand region: {html.escape(str(r.region_name))}").add_to(m)
     for d, dc in dcs.iterrows():
         here = pl[pl.dc_id == d]
         n_rep, n_srv = len(here), here.server_id.nunique()
@@ -64,7 +89,7 @@ def placement_map(result, data, theme="light"):
             icon=folium.DivIcon(icon_size=(150, 20), icon_anchor=(-14 - 3 * n_rep, 8),
                                 html=f"<div style='font-size:12px;font-weight:600;color:{T['text']}'>"
                                      f"{html.escape(str(dc.city))} ({n_rep})</div>")).add_to(m)
-    _legend(m, "Data centers", [(BLUE, "hosts replicas (size = number)"), (T["off"], "not used")], T)
+    _legend(m, "Data centers", [(BLUE, "hosts replicas (size = number)"), (T["off"], "not used"), (T["region_line"], "demand region")], T)
     return m
 
 

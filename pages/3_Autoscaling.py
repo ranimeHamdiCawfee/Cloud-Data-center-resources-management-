@@ -19,7 +19,8 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from core.pipeline import run_chain                          # noqa: E402
 from models.common import InfeasibleError                    # noqa: E402
 from models.m2_autoscaling import placement_from_table       # noqa: E402
-from ui_common import run_models, setup_page                 # noqa: E402
+from ui_common import clear_extensions, run_models, setup_page
+from ui_style import show_chart, theme_colors, money
 
 setup_page("Autoscaling")
 st.caption("Which servers are switched ON in each period, so demand is served at the lowest energy + start-up cost.")
@@ -55,15 +56,23 @@ with st.expander("M2 parameters", expanded=st.session_state.result is None):
     full = b1.button("Run all models (M1 -> M2 -> M3)", type="primary")
     only = b2.button("Re-solve only the schedule (keep the placement)",
                      disabled=st.session_state.result is None)
-    if full or only:
+    changed = (rho, cyclic, form) != (params.rho, params.m2_cyclic, params.m2_formulation)
+    full = full or (changed and st.session_state.get("chain_attempted", False) and not only)
+    if changed:
         params.rho, params.m2_cyclic, params.m2_formulation = rho, cyclic, form
+    if full or only:
         if full:
             if run_models():
                 st.rerun()
         else:
             try:
+                placement = st.session_state.result["m1"]
+                clear_extensions()
+                st.session_state.result = None
                 with st.spinner("Solving M2 and M3 with the current placement..."):
-                    st.session_state.result = run_chain(data, params, placement=st.session_state.result["m1"])
+                    st.session_state.result = run_chain(data, params, placement=placement)
+                from dataclasses import replace
+                st.session_state.result_params = replace(params)
                 st.rerun()
             except InfeasibleError as e:
                 st.error(str(e))
@@ -78,8 +87,15 @@ with st.expander("Test the schedule with a placement from a file (independent of
             used = sorted({s for ss in pl.values() for s in ss})
             m1_like = dict(placement=pl, used=used, objective=None,
                            capex=float(servers.reindex(used).fixed_cost.fillna(0).sum()))
+            from core.investment import investment_of
+            from dataclasses import replace
+            m1_like["investment"] = investment_of(servers, used, params.server_lifetime_days)
+            clear_extensions()
+            st.session_state.result = None
+            st.session_state.chain_attempted = True
             with st.spinner("Solving..."):
                 st.session_state.result = run_chain(data, params, placement=m1_like)
+            st.session_state.result_params = replace(params)
             st.rerun()
         except (InfeasibleError, KeyError, ValueError) as e:
             st.error(str(e))
@@ -103,7 +119,7 @@ c = st.columns(6)
 c[0].metric("Servers used by M1", len(m2["servers"]))
 c[1].metric("Servers ON (min / max)", f"{on.min()} / {on.max()}")
 c[2].metric("Average servers ON", round(on.mean(), 2))
-c[3].metric("Start-ups", m2.get("n_startups", "-"), help=f"cost {m2['startups']:.2f}")
+c[3].metric("Start-ups", m2.get("n_startups", "-"), help=f"cost {money(m2['startups'])}")
 c[4].metric("Average utilisation (%)", result["kpis"]["avg_utilisation_pct"])
 c[5].metric("M2 solve time (s)", round(result["timing"].get("M2", 0.0), 3))
 unserved_m2 = sum(m2["unserved"].values())
@@ -128,28 +144,28 @@ with left:
         fig.add_scatter(x=x, y=demand.values, name="demand", line=dict(color=ORANGE, width=2))
         fig.update_layout(height=340, margin=dict(t=10, b=10), yaxis_title="vCPU", hovermode="x unified",
                           legend=dict(orientation="h", y=1.1))
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Shows whether active CPU capacity covers the requested demand.', width="stretch")
 with right:
     st.markdown("**Number of servers ON per period**")
     fig = go.Figure(go.Bar(x=[hour_label(t) for t in range(n_per)], y=on.values, marker_color=BLUE,
                            hovertemplate="%{x}: %{y} servers ON<extra></extra>"))
     fig.update_layout(height=340, margin=dict(t=10, b=10), yaxis_title="servers ON", bargap=0.15)
-    st.plotly_chart(fig, width="stretch")
+    show_chart(fig, 'Number of servers kept on in each period.', width="stretch")
 
 st.markdown("**On/off schedule (one row per server)**")
 fig = None
 try:
     from viz.charts import schedule_heatmap
-    fig = schedule_heatmap(result)
+    fig = schedule_heatmap(result, theme_colors()["panel"])
 except (ImportError, NotImplementedError):
     pass
 if fig is None:
     mat = sched.pivot(index="server_id", columns="period", values="on").reindex(columns=range(n_per))
     fig = go.Figure(go.Heatmap(z=mat.values, x=[hour_label(t) for t in mat.columns], y=mat.index,
-                               colorscale=[[0, "#eeeeee"], [1, BLUE]], zmin=0, zmax=1, showscale=False,
+                               colorscale=[[0, theme_colors()["panel"]], [1, BLUE]], zmin=0, zmax=1, showscale=False,
                                xgap=2, ygap=2, hovertemplate="%{y} at %{x}: %{z}<extra></extra>"))
     fig.update_layout(height=60 + 28 * len(mat), margin=dict(t=10, b=10), yaxis=dict(autorange="reversed"))
-st.plotly_chart(fig, width="stretch")
+show_chart(fig, 'One row per server, blue means switched on.', width="stretch")
 
 if "power" in m2:
     st.markdown("**IT power of each data center against its cap (kW)**")
@@ -164,7 +180,7 @@ if "power" in m2:
                       line=dict(color=GREY, width=1, dash="dash"))
         f.update_layout(title=dict(text=d, x=0.02, font=dict(size=13)), height=220, showlegend=False,
                         margin=dict(t=30, b=10, l=10, r=10), yaxis=dict(range=[0, caps[d] * 1.1]))
-        col.plotly_chart(f, width="stretch")
+        show_chart(f, 'Compares IT power with the maximum allowed power.', container=col, width="stretch")
 
 # ---------------------------------------------------------------- explanations and tables
 with st.expander("Why are some servers ON even at night?"):

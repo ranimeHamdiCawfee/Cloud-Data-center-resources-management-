@@ -24,7 +24,7 @@ s.t.  (1) L_dt + c_dt = sum_g y_gdt + q_dt
 
 The reference "without battery" is this same model with E_d = 0, so both sides are optimised with the
 same prices, sources and quota. The quota penalty is artificial and is not reported as a money cost.
-M7 reads the consumption computed by M3 and, for the budget, what M1 spent. It does not change them.
+M7 reads the consumption computed by M3 and the total server purchase investment provided in result["m1"]["investment"]. The UI includes additional M6 purchases when using a migrated placement.
 """
 import gurobipy as gp
 from gurobipy import GRB
@@ -58,7 +58,7 @@ def solve_m7(data, result, params, eta=0.92, c_rate=0.5, dod=0.9, soc_init=0.5, 
              price_per_kwh=255.5, install_price=1825.0, lifetime_days=3650.0):
     """price_per_kwh / install_price are PURCHASE prices; their daily share (price / lifetime_days) is the
     cost in the objective, unless cost_per_kwh_day / fixed_cost_day are given directly.
-    If params.invest_budget is set, batteries may only use what the servers of M1 did not spend.
+    If params.invest_budget is set, batteries may only use the budget not spent on server purchases (M1 plus any M6 purchases included in the input result).
     Returns dict(sizing=DataFrame, schedule=DataFrame, kpis=dict, objective, n_vars, n_constrs)."""
     import pandas as pd
     if lifetime_days <= 0:
@@ -175,7 +175,7 @@ def solve_m7(data, result, params, eta=0.92, c_rate=0.5, dod=0.9, soc_init=0.5, 
                                discharge_kw=r3(q[d, t].X), stored_kwh=r3(soc[d, t].X),
                                grid_price=price[t]["grid"]) for d in D for t in T])
 
-    investment = float(sizing.investment.sum())
+    investment = float(sum(price_per_kwh * E[d].X + install_price * (E[d].X > 1e-6) for d in D))
     # money saved per day on energy and wear, before paying for the battery itself
     operating_saving = (before["energy"] - after["energy"] - after["wear"]) / scale
     kpis = dict(cost_before=round(cost_before, 2), cost_after=round(cost_after, 2),
@@ -186,7 +186,7 @@ def solve_m7(data, result, params, eta=0.92, c_rate=0.5, dod=0.9, soc_init=0.5, 
                 co2_before_kg=round(before["co2"], 1), co2_after_kg=round(after["co2"], 1),
                 solar_used_before_kwh=round(before["solar"], 1), solar_used_after_kwh=round(after["solar"], 1),
                 investment=round(investment, 2), server_investment=round(spent_on_servers, 2),
-                budget_left=None if remaining is None else round(remaining - investment, 2),
+                budget_left=None if remaining is None else round(max(remaining - investment, 0.0), 2),
                 payback_days=(round(investment / operating_saving, 0)
                               if investment > 0 and operating_saving > 1e-9 else None),
                 quota_shortfall_before_kwh=round(before["short"], 2),

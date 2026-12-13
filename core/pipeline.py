@@ -23,6 +23,8 @@ class Params:
     time_limit: float = 60.0        # seconds per solve
     mip_gap: float = 1e-4           # tight: 1 % could change the number of servers bought
     max_retries: int = 2            # feedback loop iterations (M3 unserved -> bigger M2 margin)
+    m2_cyclic: bool = False
+    m2_formulation: str = "tight"
     disabled_dcs: tuple = ()
     failed_servers: tuple = ()
 

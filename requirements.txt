@@ -9,3 +9,6 @@ streamlit
 plotly
 folium
 streamlit-folium
+
+# Offline world country and city catalogue (GeoNames)
+geonamescache>=2.0

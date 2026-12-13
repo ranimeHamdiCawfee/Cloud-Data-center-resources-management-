@@ -107,3 +107,27 @@ def test_maintenance_check(base):
     assert set(out) == {"clashes", "normal", "maintenance"}
     empty = check_maintenance(data, params, res, cal.iloc[0:0])
     assert empty["clashes"] == [] and empty["normal"] == empty["maintenance"]
+
+
+def test_migration_then_batteries_share_one_purchase_budget(base):
+    from dataclasses import replace
+    from core.investment import investment_of
+    from core.scenarios import apply
+    data, p, res = base
+    spent = res['m1']['investment']
+    p = replace(p, invest_budget=spent + 300000.0)
+    changed, q = apply(data, p, {'demand_mult': 1.5, 'demand_window': [8, 11]})
+    m6 = solve_m6(changed, res['m1']['placement'], q)
+    used = sorted({s for ss in m6['placement'].values() for s in ss})
+    servers = changed['servers'].set_index('server_id')
+    extra = investment_of(servers, m6['bought'], q.server_lifetime_days)
+    assert m6['kpis']['investment_new'] == extra
+    assert extra > 0
+    m1_like = dict(placement=m6['placement'], used=used,
+                   capex=float(servers.loc[used, 'fixed_cost'].sum()), investment=spent + extra)
+    post = run_chain(changed, q, placement=m1_like)
+    k = solve_m7(changed, post, q)['kpis']
+    assert spent + extra + k['investment'] <= q.invest_budget + 0.01
+    assert k['budget_left'] == pytest.approx(q.invest_budget - spent - extra - k['investment'], abs=0.02)
+    zero = solve_m7(changed, post, replace(q, invest_budget=spent + extra))['kpis']
+    assert zero['investment'] == 0 and zero['budget_left'] == 0
