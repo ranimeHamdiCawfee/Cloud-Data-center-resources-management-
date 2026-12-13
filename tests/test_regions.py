@@ -201,7 +201,7 @@ def test_toggle_button_switches_theme():
 def test_region_selector_loads_the_chosen_area():
     at = _app()
     box = at.selectbox(key="home_region_choice")
-    assert len(box.options) == len(rg.CATALOG) and "Europe (multi-country)" in box.options
+    assert all(p.label in box.options for p in rg.CATALOG.values()) and "Greece" in box.options
     box.select("Europe (multi-country)").run()
     at.button(key="home_region_go").click().run()
     data = at.session_state["data"]

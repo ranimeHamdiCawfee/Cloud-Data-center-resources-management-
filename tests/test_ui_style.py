@@ -51,12 +51,12 @@ def test_apply_polish_script(tmp_path):
     run = lambda: subprocess.run([sys.executable, os.path.join(root, "apply_polish.py")], cwd=tmp_path,
                                  capture_output=True, text=True)
     r = run()
-    txt = ok.read_text()
+    txt = ok.read_text(encoding="utf-8")
     assert "from ui_style import apply_style" in txt and "    apply_style()\n    st.title(t)" in txt and "updated" in r.stdout
     assert "nothing to do" in run().stdout                     # second run changes nothing
     ok.write_text('import streamlit as st\n\ndef f():\n    st.set_page_config(\n        layout="wide")\n')
     r = run()
-    assert r.returncode == 1 and "apply_style" not in ok.read_text()    # file left untouched
+    assert r.returncode == 1 and "apply_style" not in ok.read_text(encoding="utf-8")    # file left untouched
 
 
 if __name__ == "__main__":
